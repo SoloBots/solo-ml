@@ -29,7 +29,9 @@ def train(task_id: str, *, num_envs: int, iterations: int, default_task: str, se
     agent_cfg.max_iterations = iterations
     agent_cfg.save_interval = max(1, iterations // 2)
 
-    device = "cuda:0" if os.environ.get("CUDA_VISIBLE_DEVICES", "") != "" else "cpu"
+    import torch
+
+    device = "cuda:0" if torch.cuda.is_available() else "cpu"
     log_dir = Path("logs") / os.environ.get("SOLO_RUN_ID", "local")
     log_dir.mkdir(parents=True, exist_ok=True)
 

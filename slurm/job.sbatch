@@ -15,6 +15,9 @@ set -euo pipefail
 RUN_DIR={{run_dir}}
 # Record how the job ended, so `solo ml status` and `solo ml clean` work even without sacct.
 trap 'echo "$?" > "$RUN_DIR/.solo-exit"' EXIT
+# Slurm sends TERM on cancel and timeout: exit with the usual signal code, not 0.
+trap 'exit 143' TERM
+trap 'exit 130' INT
 rm -f "$RUN_DIR/.solo-exit"
 
 echo "== solo ml: {{task}} run {{run_id}} (job $SLURM_JOB_ID on $(hostname), $(date -Is))"
