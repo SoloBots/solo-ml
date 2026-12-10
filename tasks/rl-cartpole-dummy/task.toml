@@ -1,0 +1,10 @@
+# The smallest mjlab task: cartpole balance for a handful of PPO iterations.
+description = "mjlab cartpole balance, a few PPO iterations"
+command = "python train.py --iterations 20 --num-envs 256"
+
+[slurm]
+time = "00:30:00"
+
+[env]
+# No rendering in these dummies. Use "egl" when recording videos on a GPU node.
+MUJOCO_GL = "disable"

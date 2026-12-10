@@ -1,0 +1,13 @@
+# A stand-in for locomotion training: mjlab's flat velocity task on the Unitree G1
+# (mjlab has no Booster robot yet), with few envs and iterations.
+description = "mjlab flat velocity tracking (Unitree G1), short PPO run"
+command = "python train.py --iterations 50 --num-envs 1024"
+
+[slurm]
+time = "01:00:00"
+cpus = 8
+mem = "16G"
+
+[env]
+# No rendering in these dummies. Use "egl" when recording videos on a GPU node.
+MUJOCO_GL = "disable"

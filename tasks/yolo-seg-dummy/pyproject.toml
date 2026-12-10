@@ -1,0 +1,15 @@
+[project]
+name = "yolo-seg-dummy"
+version = "0.1.0"
+description = "Dummy Ultralytics YOLO task for testing the solo ml workflow"
+requires-python = ">=3.12,<3.14"
+dependencies = [
+    "ultralytics>=8.3",
+    "solo-ml-common",
+]
+
+[tool.uv]
+package = false
+
+[tool.uv.sources]
+solo-ml-common = { path = "../../packages/solo-ml-common", editable = true }

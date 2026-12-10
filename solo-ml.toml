@@ -1,0 +1,19 @@
+# Defaults for every task in tasks/<name>/task.toml.
+# `solo ml run` merges these with the task's own task.toml (the task wins).
+
+# sbatch template, relative to this file. A task can use its own with `template = "..."`.
+template = "slurm/job.sbatch"
+
+[slurm]
+partition = "robocup"
+time = "01:00:00"
+gpus = 1
+cpus = 4
+mem = "8G"
+requeue = true
+# Extra #SBATCH lines, e.g. ["--constraint=a100"]
+extra = []
+
+[files]
+# Never uploaded to the cluster, on top of everything .gitignore already hides.
+exclude = [".venv", "__pycache__", "runs", "mlruns", "datasets", "pulled", "*.pt", "*.onnx"]

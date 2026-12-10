@@ -1,0 +1,6 @@
+# A stand-in for a field/line segmentation model: YOLO11n-seg on coco8-seg.
+description = "YOLO11n segmentation on coco8-seg, a stand-in for field segmentation"
+command = "python train.py --epochs 3"
+
+[slurm]
+time = "00:30:00"

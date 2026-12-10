@@ -1,0 +1,7 @@
+# A stand-in for the ball detector: YOLO11n trained for a few epochs on coco8
+# (8 images, downloaded on first use). Only meant to exercise `solo ml run`.
+description = "YOLO11n detection on coco8, a stand-in for the ball detector"
+command = "python train.py --epochs 3"
+
+[slurm]
+time = "00:30:00"
