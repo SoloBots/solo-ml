@@ -1,0 +1,10 @@
+.venv/
+__pycache__/
+*.pyc
+# Local outputs of tasks run on this machine
+runs/
+mlruns/
+datasets/
+*.pt
+# Runs downloaded with `solo ml pull`
+pulled/
