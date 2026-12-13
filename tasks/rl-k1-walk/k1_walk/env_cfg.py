@@ -1,0 +1,62 @@
+"""Plain velocity-command walking on the Booster K1.
+
+Starts from booster_mjlab's flat-ground K1 velocity task (Team Whirlwind, Apache-2.0)
+in its PPO form, so no AMP, no motion data and no style reward, and adds a few
+things borrowed from B-Human's IsaacGymRL K1 walk (Apache-2.0). Every change from
+booster_mjlab is listed in ``_solo_changes`` so it is easy to see and to undo.
+"""
+
+from __future__ import annotations
+
+import mjlab  # noqa: F401  (load mjlab before booster_mjlab.robots, see __init__.py)
+from booster_mjlab.tasks.velocity.config.k1.env_cfgs import (
+    booster_k1_flat_env_cfg,
+    booster_k1_rough_env_cfg,
+)
+from mjlab.envs import ManagerBasedRlEnvCfg
+from mjlab.managers.reward_manager import RewardTermCfg
+from mjlab.managers.scene_entity_config import SceneEntityCfg
+from mjlab.tasks.velocity import mdp
+
+from k1_walk.rewards import feet_too_close
+
+# Sideways gap between the foot sites in the home pose is 0.192 m (B-Human's
+# feet_distance_ref is the same). Below this the stance counts as too narrow.
+MIN_FEET_DISTANCE = 0.15
+
+# Command ranges for playing / evaluating. The training ranges grow through
+# booster_mjlab's command curriculum up to x in (-1.5, 1.75) m/s.
+PLAY_LIN_VEL_X = (-1.0, 1.5)
+PLAY_LIN_VEL_Y = (-0.8, 0.8)
+PLAY_ANG_VEL_Z = (-1.5, 1.5)
+
+
+def _solo_changes(cfg: ManagerBasedRlEnvCfg, play: bool) -> ManagerBasedRlEnvCfg:
+    # B-Human: keep the feet apart (their `feet_distance`, weight -1).
+    cfg.rewards["feet_distance"] = RewardTermCfg(
+        func=feet_too_close,
+        weight=-10.0,  # 5 cm too narrow costs as much as a 20 % velocity tracking miss
+        params={
+            "min_distance": MIN_FEET_DISTANCE,
+            "asset_cfg": SceneEntityCfg("robot", site_names=("left_foot", "right_foot")),
+        },
+    )
+
+    if play:
+        assert cfg.commands is not None
+        twist = cfg.commands["twist"]
+        assert isinstance(twist, mdp.UniformVelocityCommandCfg)
+        twist.ranges.lin_vel_x = PLAY_LIN_VEL_X
+        twist.ranges.lin_vel_y = PLAY_LIN_VEL_Y
+        twist.ranges.ang_vel_z = PLAY_ANG_VEL_Z
+    return cfg
+
+
+def k1_walk_flat_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
+    """Flat ground, the default: what a soccer field looks like to the robot."""
+    return _solo_changes(booster_k1_flat_env_cfg(play=play), play)
+
+
+def k1_walk_rough_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
+    """Up to 10 cm of bumps and slopes, for a sturdier walk (slower to train)."""
+    return _solo_changes(booster_k1_rough_env_cfg(play=play), play)

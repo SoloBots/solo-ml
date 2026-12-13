@@ -1,19 +1,64 @@
 """A small mjlab + RSL-RL training loop that logs to MLflow instead of W&B.
 
-It mirrors ``mjlab.scripts.train`` but keeps only what the dummy tasks need: pick a
-registered mjlab task, shrink it, train for a few iterations and export the policy.
+It mirrors ``mjlab.scripts.train`` but keeps only what the solo-ml tasks need: pick a
+registered mjlab task, set the number of envs and iterations, train (optionally
+resuming a requeued job from its last checkpoint) and export the policy.
 """
 
 from __future__ import annotations
 
 import os
+import shutil
 from dataclasses import asdict
 from pathlib import Path
 
 import mlflow
 
+MLFLOW_WRITER = "solo_ml_common.rsl_rl_mlflow:MlflowLogWriter"
 
-def train(task_id: str, *, num_envs: int, iterations: int, default_task: str, seed: int = 42) -> None:
+
+def mlflow_logger_cfg(runner_cls: type) -> str | dict[str, str]:
+    """The ``logger`` entry that makes RSL-RL log through :class:`MlflowLogWriter`.
+
+    mjlab 1.6 hands ``cfg["logger"]`` to RSL-RL as is, which wants ``{"class_name": ...}``.
+    Newer mjlab (MuJoCo 4) wraps any name other than wandb/tensorboard into that dict
+    itself, so it must get the bare name.
+    """
+    import inspect
+
+    from mjlab.rl import MjlabOnPolicyRunner
+
+    wraps = False
+    if issubclass(runner_cls, MjlabOnPolicyRunner):
+        try:
+            wraps = '{"class_name": logger}' in inspect.getsource(MjlabOnPolicyRunner.__init__)
+        except (OSError, TypeError):
+            pass
+    return MLFLOW_WRITER if wraps else {"class_name": MLFLOW_WRITER}
+
+
+def latest_checkpoint(log_dir: Path) -> Path | None:
+    """The ``model_<iteration>.pt`` with the highest iteration in ``log_dir``, if any."""
+    checkpoints = [p for p in log_dir.glob("model_*.pt") if p.stem.removeprefix("model_").isdigit()]
+    return max(checkpoints, key=lambda p: int(p.stem.removeprefix("model_")), default=None)
+
+
+def train(
+    task_id: str,
+    *,
+    num_envs: int,
+    iterations: int,
+    default_task: str,
+    seed: int = 42,
+    save_interval: int | None = None,
+    resume: bool = False,
+) -> Path:
+    """Trains ``task_id`` and returns the folder with the checkpoints and ``policy.onnx``.
+
+    ``iterations`` is the total. With ``resume``, a run that finds checkpoints in its
+    log folder (a requeued Slurm job keeps its run id, so it finds its own) loads the
+    newest one and only trains the iterations that are left.
+    """
     import mjlab.tasks  # noqa: F401  (registers the built-in tasks)
     from mjlab.envs import ManagerBasedRlEnv
     from mjlab.rl import MjlabOnPolicyRunner, RslRlVecEnvWrapper
@@ -27,13 +72,14 @@ def train(task_id: str, *, num_envs: int, iterations: int, default_task: str, se
     env_cfg.seed = seed
     agent_cfg.seed = seed
     agent_cfg.max_iterations = iterations
-    agent_cfg.save_interval = max(1, iterations // 2)
+    agent_cfg.save_interval = save_interval or max(1, iterations // 2)
 
     import torch
 
     device = "cuda:0" if torch.cuda.is_available() else "cpu"
     log_dir = Path("logs") / os.environ.get("SOLO_RUN_ID", "local")
     log_dir.mkdir(parents=True, exist_ok=True)
+    checkpoint = latest_checkpoint(log_dir) if resume else None
 
     params = {
         "mjlab_task": task_id,
@@ -42,20 +88,44 @@ def train(task_id: str, *, num_envs: int, iterations: int, default_task: str, se
         "seed": seed,
         "device": device,
     }
+    if checkpoint is not None:
+        params["resumed_from"] = checkpoint.name
     with start_run(default_task, params):
         print(f"[solo-ml] training {task_id} on {device} with {num_envs} envs for {iterations} iterations")
         env = ManagerBasedRlEnv(cfg=env_cfg, device=device)
         env = RslRlVecEnvWrapper(env, clip_actions=agent_cfg.clip_actions)
 
         runner_cfg = asdict(agent_cfg)
-        runner_cfg["logger"] = {"class_name": "solo_ml_common.rsl_rl_mlflow:MlflowLogWriter"}
         runner_cls = load_runner_cls(task_id) or MjlabOnPolicyRunner
+        runner_cfg["logger"] = mlflow_logger_cfg(runner_cls)
         runner = runner_cls(env, runner_cfg, str(log_dir), device)
-        runner.learn(num_learning_iterations=iterations, init_at_random_ep_len=True)
+        if checkpoint is not None:
+            print(f"[solo-ml] resuming from {checkpoint}")
+            runner.load(str(checkpoint))
+        remaining = iterations - runner.current_learning_iteration
+        if remaining > 0:
+            runner.learn(num_learning_iterations=remaining, init_at_random_ep_len=checkpoint is None)
 
-        try:
-            runner.export_policy_to_onnx(str(log_dir), "policy.onnx")
-            mlflow.log_artifact(str(log_dir / "policy.onnx"), artifact_path="policy")
-        except Exception as err:  # export is a nice-to-have for a dummy task
-            print(f"[solo-ml] ONNX export skipped: {err}")
+        export_policy(runner, log_dir)
         env.close()
+    return log_dir
+
+
+def export_policy(runner, log_dir: Path) -> None:
+    """Leaves ``policy.onnx`` in ``log_dir`` and logs it to MLflow under ``policy/``.
+
+    mjlab's runner already exports ``<run name>.onnx`` on every save, with the joint
+    names, default pose, PD gains, action scale and observation layout as metadata, which
+    is what a player or the robot needs to run the policy. Use that one when it exists.
+    """
+    policy = log_dir / "policy.onnx"
+    exported = log_dir / f"{log_dir.name}.onnx"
+    try:
+        if exported.exists():
+            shutil.copyfile(exported, policy)
+        else:
+            runner.export_policy_to_onnx(str(log_dir), policy.name)
+        mlflow.log_artifact(str(policy), artifact_path="policy")
+        print(f"[solo-ml] policy exported to {policy}")
+    except Exception as err:  # the checkpoints are still there to export later
+        print(f"[solo-ml] ONNX export skipped: {err}")

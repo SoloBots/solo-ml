@@ -8,3 +8,5 @@ datasets/
 *.pt
 # Runs downloaded with `solo ml pull`
 pulled/
+# mjlab/RSL-RL log folders (checkpoints, exported policies)
+logs/
