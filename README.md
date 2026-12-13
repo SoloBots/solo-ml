@@ -12,7 +12,13 @@ tasks/<name>/             one folder per task: task.toml, pyproject.toml, uv.loc
 tests/                    experiments
 ```
 
-The tasks in `tasks/` are dummies for testing the workflow, small and fast:
+Tasks in `tasks/`:
+
+| Task                   | What it does                                               |
+| ---------------------- | ---------------------------------------------------------- |
+| `rl-k1-walk`           | Booster K1 walking from velocity commands (mjlab PPO), see its [README](tasks/rl-k1-walk/README.md) |
+
+The dummies are for testing the workflow, small and fast:
 
 | Task                   | What it does                                               |
 | ---------------------- | ---------------------------------------------------------- |

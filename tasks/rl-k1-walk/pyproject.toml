@@ -1,0 +1,24 @@
+[project]
+name = "rl-k1-walk"
+version = "0.1.0"
+description = "Velocity-command walking policy for the Booster K1 (mjlab + RSL-RL PPO)"
+requires-python = ">=3.13,<3.14"
+dependencies = [
+    "booster-mjlab",
+    "onnxruntime>=1.32.0",
+    "solo-ml-common",
+]
+
+[tool.uv]
+package = false
+# mjlab pulls warp-lang from pypi.nvidia.com and torch from the PyTorch indexes; PyPI has
+# both (torch with CUDA on Linux), so resolve them there like the other tasks.
+no-sources-package = ["warp-lang", "torch"]
+# booster_mjlab pins an older mjlab (MuJoCo 3.11); train on mjlab with MuJoCo 4 instead.
+override-dependencies = [
+    "mjlab @ git+https://github.com/mujocolab/mjlab@447b0edb93844cc6ea25ff1a0aab8dd8ee173730",
+]
+
+[tool.uv.sources]
+solo-ml-common = { path = "../../packages/solo-ml-common", editable = true }
+booster-mjlab = { git = "https://github.com/IntelligentRoboticsLab/booster_mjlab", rev = "25b4bf952af4f80526d90053a142d6dd854761b3" }
