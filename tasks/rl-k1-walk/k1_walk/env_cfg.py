@@ -30,8 +30,15 @@ PLAY_LIN_VEL_X = (-1.0, 1.5)
 PLAY_LIN_VEL_Y = (-0.8, 0.8)
 PLAY_ANG_VEL_Z = (-1.5, 1.5)
 
+# booster_mjlab caps the constraint solver's line search at 20 steps. MuJoCo Warp 4
+# then prints "linesearch iterations limit reached" for messy contacts (falls, soft
+# ground). mjlab's default is 50.
+LS_ITERATIONS = 50
+
 
 def _solo_changes(cfg: ManagerBasedRlEnvCfg, play: bool) -> ManagerBasedRlEnvCfg:
+    cfg.sim.mujoco.ls_iterations = LS_ITERATIONS
+
     # B-Human: keep the feet apart (their `feet_distance`, weight -1).
     cfg.rewards["feet_distance"] = RewardTermCfg(
         func=feet_too_close,
