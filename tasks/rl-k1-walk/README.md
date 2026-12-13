@@ -42,6 +42,11 @@ would. Joint order, default pose, PD gains, action scale and the observation
 layout come from the metadata in `policy.onnx`. It is a sim-to-sim check and the
 reference for running the policy in solo-core.
 
+Note: for the viewer make sure the GPU is used. In wsl you can set this in the .bashrc:
+```bash
+echo 'export GALLIUM_DRIVER=d3d12' >> ~/.bashrc && source ~/.bashrc
+```
+
 ### What the policy sees and does (50 Hz)
 
 | Input | Size | |
