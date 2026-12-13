@@ -14,10 +14,12 @@ from booster_mjlab.tasks.velocity.config.k1.env_cfgs import (
     booster_k1_rough_env_cfg,
 )
 from mjlab.envs import ManagerBasedRlEnvCfg
+from mjlab.managers.observation_manager import ObservationTermCfg
 from mjlab.managers.reward_manager import RewardTermCfg
 from mjlab.managers.scene_entity_config import SceneEntityCfg
 from mjlab.tasks.velocity import mdp
 
+from k1_walk.gait import GaitClockCfg, feet_swing
 from k1_walk.rewards import feet_too_close
 
 # Sideways gap between the foot sites in the home pose is 0.192 m (B-Human's
@@ -47,6 +49,21 @@ def _solo_changes(cfg: ManagerBasedRlEnvCfg, play: bool) -> ManagerBasedRlEnvCfg
             "min_distance": MIN_FEET_DISTANCE,
             "asset_cfg": SceneEntityCfg("robot", site_names=("left_foot", "right_foot")),
         },
+    )
+
+    # B-Human: a gait clock and a reward for lifting the foot whose turn it is, so
+    # the feet alternate instead of moving together (see gait.py). The clock must be
+    # the last observation term, symmetry.py relies on it.
+    assert cfg.commands is not None
+    cfg.commands["gait"] = GaitClockCfg(twist_command_name="twist")
+    for group in ("actor", "critic"):
+        cfg.observations[group].terms["gait"] = ObservationTermCfg(
+            func=mdp.generated_commands, params={"command_name": "gait"}
+        )
+    cfg.rewards["feet_swing"] = RewardTermCfg(
+        func=feet_swing,
+        weight=3.0,
+        params={"command_name": "gait", "sensor_name": "feet_ground_contact"},
     )
 
     if play:

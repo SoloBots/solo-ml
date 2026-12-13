@@ -34,6 +34,7 @@ import mujoco
 import numpy as np
 import onnxruntime as ort
 from k1_walk.env_cfg import PLAY_ANG_VEL_Z, PLAY_LIN_VEL_X, PLAY_LIN_VEL_Y
+from k1_walk.gait import GAIT_FREQUENCY, WALK_THRESHOLD
 
 # GLFW key codes, as MuJoCo's viewer reports them.
 KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_HOME = 265, 264, 263, 262, 268
@@ -177,6 +178,7 @@ class Controller:
 
     def reset(self) -> None:
         self.last_action = np.zeros(len(self.policy.joint_names))
+        self.phase = 0.0
         self.buffers = [deque(maxlen=h) if h > 0 else None for h in self.policy.history]
         self.set_targets(self.last_action)
 
@@ -194,6 +196,11 @@ class Controller:
             return self.last_action.copy()
         if name == "command":
             return self.command.get()
+        if name == "gait":
+            if not self.walking():
+                return np.zeros(2)
+            angle = 2.0 * np.pi * self.phase
+            return np.array([np.cos(angle), np.sin(angle)])
         raise KeyError(f"play.py does not know the observation term '{name}', add it to Controller.term")
 
     def observation(self) -> np.ndarray:
@@ -213,6 +220,10 @@ class Controller:
             sys.exit(f"built {obs.shape[0]} observations, the policy wants {self.policy.obs_size}")
         return obs
 
+    def walking(self) -> bool:
+        vx, vy, wz = self.command.get()
+        return float(np.hypot(vx, vy) + abs(wz)) > WALK_THRESHOLD
+
     def set_targets(self, action: np.ndarray) -> None:
         targets = self.policy.default_joint_pos + self.policy.action_scale * action
         self.k1.data.ctrl[self.actuators] = targets
@@ -223,6 +234,9 @@ class Controller:
         self.set_targets(action)
         for _ in range(self.k1.decimation):
             mujoco.mj_step(self.k1.model, self.k1.data)
+        # The gait clock runs while walking, as in k1_walk.gait.GaitClock.
+        if self.walking():
+            self.phase = (self.phase + self.k1.model.opt.timestep * self.k1.decimation * GAIT_FREQUENCY) % 1.0
 
 
 def run_headless(k1: K1, ctrl: Controller, seconds: float) -> None:
@@ -251,16 +265,27 @@ def run_viewer(k1: K1, ctrl: Controller) -> None:
         viewer.cam.type = mujoco.mjtCamera.mjCAMERA_TRACKING
         viewer.cam.trackbodyid = ctrl.trunk
         viewer.cam.distance = 2.5
+        # Keep simulated time in step with the wall clock. If drawing a frame takes
+        # longer than a policy step (software OpenGL, e.g. under WSL), run several
+        # policy steps per frame instead of slowing the robot down.
+        start_wall, start_sim = time.perf_counter(), k1.data.time
         last_time = k1.data.time
         while viewer.is_running():
-            tick = time.perf_counter()
             with viewer.lock():
                 if k1.data.time < last_time:  # Backspace in the viewer reset the sim
                     ctrl.reset()
-                ctrl.step()
+                    start_wall, start_sim = time.perf_counter(), k1.data.time
+                behind = (time.perf_counter() - start_wall) - (k1.data.time - start_sim)
+                if behind > 0.25:  # too far behind (window dragged, ...): skip ahead
+                    start_wall += behind
+                    behind = 0.0
+                for _ in range(max(1, int(behind / dt))):
+                    ctrl.step()
                 last_time = k1.data.time
             viewer.sync()
-            time.sleep(max(0.0, dt - (time.perf_counter() - tick)))
+            ahead = (k1.data.time - start_sim) - (time.perf_counter() - start_wall)
+            if ahead > 0:
+                time.sleep(ahead)
 
 
 def main() -> None:

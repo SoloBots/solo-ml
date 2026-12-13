@@ -52,6 +52,7 @@ reference for running the policy in solo-core.
 | `joint_vel` | 22 | joint velocity |
 | `actions` | 22 | the previous output |
 | `command` | 3 | vx, vy (m/s), wz (rad/s) |
+| `gait` | 2 | gait clock: cos and sin of the phase, (0, 0) while standing |
 
 Output: 22 joint position targets, `default + action_scale * action`, tracked by
 the motors' PD controllers (gains in the metadata).
@@ -66,10 +67,14 @@ the motors' PD controllers (gains in the metadata).
   motor armature and torque limits, actuator delay and domain randomization
   (friction, PD gains, masses, encoder bias, pushes).
 * **From B-Human's** [IsaacGymRL](https://github.com/bhuman/MachineLearning/tree/master/IsaacGymRL)
-  (Apache-2.0): a penalty for a stance narrower than 15 cm (their
+  (Apache-2.0): a gait clock (1.5 Hz) with a reward for lifting the left foot
+  around phase 0.25 and the right one around 0.75 while the other stands (their
+  `feet_swing`), so the feet take turns instead of shuffling or hopping together
+  (`k1_walk/gait.py`). Also a penalty for a stance narrower than 15 cm (their
   `feet_distance`; the K1 stands with 19 cm between the feet), so the legs never
-  cross. Worth trying next from their walk: legs-only control with fixed arms,
-  observation history, foot yaw and roll terms, a gait frequency command.
+  cross. Worth trying next from their walk: letting the policy adjust the step
+  frequency (their 13th action), legs-only control with fixed arms,
+  observation history, foot yaw and roll terms.
 * `booster_mjlab` pins an older mjlab on MuJoCo 3.11; `pyproject.toml` overrides
   it with mjlab's main branch (MuJoCo 4.0), which runs its K1 tasks unchanged.
 
