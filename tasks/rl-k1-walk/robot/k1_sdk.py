@@ -237,6 +237,11 @@ class Commander:
                 self.late += 1
                 next_time = now  # do not try to catch up with a burst
             next_time += self.period
+            if self.fault == "stopping":
+                # PREP handover in progress: keep sending the last command whatever the
+                # sensors do. release() falls back to DAMPING if PREP fails.
+                self._publish_last()
+                continue
             age = self.reader.age()
             if age > self.state_timeout:
                 self.emergency(f"no low_state for {age * 1000:.0f} ms")
@@ -256,6 +261,13 @@ class Commander:
             except Exception as error:  # noqa: BLE001 - any publish problem stops the robot
                 self.emergency(f"{type(error).__name__}: {error}")
                 return
+
+    def _publish_last(self) -> None:
+        try:
+            self.publisher.Write(self.msg)
+            self.sent += 1
+        except Exception as error:  # noqa: BLE001 - release() decides what happens next
+            print(f"joint_ctrl publish failed during the PREP handover: {error}", flush=True)
 
     def stop_publishing(self) -> None:
         self._running = False
@@ -287,8 +299,8 @@ class Commander:
 
         Mode requests are serialized by the mode lock: a CUSTOM request in flight is
         followed by DAMPING, and a fault that wins the lock keeps CUSTOM from being
-        sent. During a PREP handover this waits for the PREP request and drops out if
-        it went through (Booster's own stand controller then has the robot).
+        sent. During a PREP handover the watchdog is off and the last command keeps
+        going out until release() is done; release() falls back to DAMPING itself.
         """
         with self._mode_lock:
             if self.fault is not None:
