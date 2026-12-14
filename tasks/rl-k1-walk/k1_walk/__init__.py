@@ -11,11 +11,11 @@ Importing this package registers:
 # booster_mjlab.robots, which would otherwise still be half initialized.
 import mjlab  # first, see above
 import mjlab.tasks  # noqa: F401
-from booster_mjlab.rl.runner import BoosterOnPolicyRunner
 from mjlab.tasks.registry import register_mjlab_task
 
 from k1_walk.env_cfg import k1_walk_flat_env_cfg, k1_walk_rough_env_cfg
 from k1_walk.rl_cfg import k1_walk_ppo_runner_cfg
+from k1_walk.runner import WalkRunner
 
 TASKS = {
     "Solo-K1-Walk-Flat": k1_walk_flat_env_cfg,
@@ -28,5 +28,5 @@ for _task_id, _env_cfg in TASKS.items():
         env_cfg=_env_cfg(),
         play_env_cfg=_env_cfg(play=True),
         rl_cfg=k1_walk_ppo_runner_cfg(),
-        runner_cls=BoosterOnPolicyRunner,
+        runner_cls=WalkRunner,
     )
