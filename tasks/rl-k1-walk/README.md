@@ -83,8 +83,8 @@ hardware so far: read [robot/README.md](robot/README.md) first.
 * **Robot model, scene and domain randomization**: Team Whirlwind's
   [booster_mjlab](https://github.com/IntelligentRoboticsLab/booster_mjlab)
   (Apache-2.0), used as a pinned dependency, not copied. Its K1 model has
-  real-robot joint limits, motor armature and torque limits, actuator delay and
-  domain randomization (friction, PD gains, masses, encoder bias, pushes).
+  real-robot joint limits, motor armature, actuator delay and domain
+  randomization (friction, PD gains, masses, encoder bias, pushes).
 * **Everything the policy sees, does and is rewarded for**: B-Human's K1 walk in
   [IsaacGymRL](https://github.com/bhuman/MachineLearning/tree/master/IsaacGymRL)
   (`envs/t1.py`, `envs/K1.yaml`, Apache-2.0):
@@ -97,7 +97,12 @@ hardware so far: read [robot/README.md](robot/README.md) first.
   * episodes end 0.1 s after the trunk drops below 0.2 m; other contacts with the
     ground are penalized, not fatal (`k1_walk/state.py`);
   * PPO: discount 0.98, 20 passes over each batch, starting action noise
-    0.135 rad, their network sizes (`k1_walk/rl_cfg.py`).
+    0.135 rad, their network sizes (`k1_walk/rl_cfg.py`);
+  * leg torque limits (`k1_walk/env_cfg.py`): the motors can apply at most
+    40/50/30/56/36 Nm (hip pitch, hip roll, hip yaw, knee, ankles; their
+    `torque_clipping`), and the `torque_limits`/`torque_tiredness` rewards
+    measure against their URDF efforts 30/35/20/40/20 Nm. booster_mjlab's motor
+    peaks (68/76/38/112/38 Nm) are not used: B-Human never trains for them.
 * **Differences from B-Human**, where their IsaacGym setup has no direct
   counterpart:
   * Foot contact comes from MuJoCo's contact sensor, not their sole-corner

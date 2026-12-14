@@ -141,13 +141,12 @@ Open questions that only the robot can answer:
   Booster's booster_gym deploy does: the ankle PD runs here in joint space and goes
   out as torque (kp = 0), which the robot maps through the transposed Jacobian
   (limit `--ankle-torque-limit`, 38.3 Nm).
-* **Torques.** The current training model lets the motors use booster_mjlab's
-  effort limits (hip pitch 68, hip roll 76, hip yaw 38, knee 112, ankles 38 Nm).
-  B-Human clips torques in training at 40/50/30/56/36/36 Nm, penalizes anything
-  above 30/35/20/40/20/20 Nm, and trains with gains randomized ±30 % at the ankles.
-  A policy trained with the higher limits may ask for more torque than B-Human's
-  ever does. Prefer a policy trained with B-Human's limits for the first hardware
-  runs.
+* **Torques.** Training clips the leg motors at B-Human's limits (hip pitch 40,
+  hip roll 50, hip yaw 30, knee 56, ankles 36 Nm) and penalizes torques above
+  30/35/20/40/20 Nm. Policies trained before that change could use booster_mjlab's
+  motor peaks (up to 112 Nm at the knee): do not take those to the robot. The robot
+  itself does not clip in `--ankle pd` mode, so the limits only hold as far as the
+  policy learned to respect them.
 * **IMU frame.** Projected gravity comes from the IMU's roll/pitch (Z-Y-X, as in
   booster_gym) and the gyro is used as is: both assume the IMU frame is the
   trunk frame. Check with the lean test in step 1.
