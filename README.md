@@ -17,6 +17,7 @@ Tasks in `tasks/`:
 | Task                   | What it does                                               |
 | ---------------------- | ---------------------------------------------------------- |
 | `rl-k1-walk`           | Booster K1 walking from velocity commands (mjlab PPO), see its [README](tasks/rl-k1-walk/README.md) |
+| `sam3-segment`         | SAM 3 segmentation of your own images by text prompt, see its [README](tasks/sam3-segment/README.md) |
 
 The dummies are for testing the workflow, small and fast:
 

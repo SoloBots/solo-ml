@@ -1,0 +1,6 @@
+# Images to segment: uploaded by `solo ml run` ([files] include), never committed.
+dataset/*
+!dataset/.gitkeep
+# Results from `solo ml pull` and the images overlay.py draws
+segmentations/
+overlays/
