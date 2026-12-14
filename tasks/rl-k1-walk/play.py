@@ -28,14 +28,14 @@ import argparse
 import sys
 import threading
 import time
-from collections import deque
 from dataclasses import dataclass, field
 
-import k1_walk
 import mujoco
 import numpy as np
-import onnxruntime as ort
+
+import k1_walk
 from k1_walk.env_cfg import PLAY_ANG_VEL_Z, PLAY_LIN_VEL_X, PLAY_LIN_VEL_Y
+from policy_runtime import K1_LEG_LIMITS, STEP_DT, Policy, Sensors, Walker
 
 # GLFW key codes, as MuJoCo's viewer reports them.
 KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_HOME = 265, 264, 263, 262, 268
@@ -94,57 +94,6 @@ class Command:
                 print("type three numbers: vx vy wz", flush=True)
 
 
-def _csv(text: str) -> list[str]:
-    return [item for item in text.split(",") if item]
-
-
-def _floats(text: str) -> np.ndarray:
-    return np.array([float(item) for item in _csv(text)])
-
-
-class Policy:
-    """The ONNX policy plus what its metadata says about how to feed and read it."""
-
-    def __init__(self, path: str) -> None:
-        self.session = ort.InferenceSession(path, providers=["CPUExecutionProvider"])
-        meta = self.session.get_modelmeta().custom_metadata_map
-        missing = {
-            "joint_names",
-            "default_joint_pos",
-            "action_scale",
-            "observation_names",
-            "action_joint_names",
-            "gait_frequency",
-        } - meta.keys()
-        if missing:
-            sys.exit(
-                f"{path} has no {', '.join(sorted(missing))} metadata. Use the policy.onnx "
-                "that train.py writes, not a bare export. Policies trained before the B-Human "
-                "action layout (13 actions) need the play.py of their own commit."
-            )
-        self.input_name = self.session.get_inputs()[0].name
-        self.joint_names = _csv(meta["joint_names"])
-        self.default_joint_pos = _floats(meta["default_joint_pos"])
-        self.action_scale = _floats(meta["action_scale"])
-        self.leg_names = _csv(meta["action_joint_names"])
-        index = {name: i for i, name in enumerate(self.joint_names)}
-        self.leg_default = self.default_joint_pos[[index[name] for name in self.leg_names]]
-        self.leg_action_limit = float(meta.get("leg_action_limit", "2.0"))
-        self.gait_frequency = float(meta["gait_frequency"])
-        self.gait_frequency_limit = float(meta.get("gait_frequency_limit", "0.5"))
-        self.terms = _csv(meta["observation_names"])
-        n = len(self.terms)
-        self.scales = _floats(meta.get("observation_terms_scale", ",".join(["1"] * n)))
-        self.history = [int(h) for h in _floats(meta.get("observation_terms_history_length", ",".join(["0"] * n)))]
-        clips = meta.get("observation_terms_clip", ",".join(["-inf;inf"] * n))
-        self.clips = [tuple(float(v) for v in clip.split(";")) for clip in clips.split(",")]
-        self.obs_size = self.session.get_inputs()[0].shape[-1]
-
-    def __call__(self, obs: np.ndarray) -> np.ndarray:
-        out = self.session.run(None, {self.input_name: obs[None].astype(np.float32)})
-        return out[0][0].astype(np.float64)
-
-
 class K1:
     """The K1 scene from the training config, compiled for plain MuJoCo."""
 
@@ -181,11 +130,10 @@ class K1:
 
 
 class Controller:
-    """Builds observations the way mjlab does and turns actions into position targets.
+    """Feeds the simulated K1's sensors to policy_runtime.Walker and applies its targets.
 
-    Mirrors k1_walk.gait: legs = default + clip(action, +-2) rad within the joint
-    limits; step frequency = 1.5 Hz + clip(action, +-0.5), or 0 when the command is
-    all zero (standing), which stops the gait clock.
+    The observation building and action handling live in policy_runtime.py, which the
+    real robot (robot/deploy.py) uses as well.
     """
 
     def __init__(self, k1: K1, policy: Policy, command: Command) -> None:
@@ -196,79 +144,44 @@ class Controller:
         self.qpos_adr = np.array([j.qposadr[0] for j in legs])
         self.qvel_adr = np.array([j.dofadr[0] for j in legs])
         self.leg_actuators = np.array([by_joint[j.id] for j in legs])
-        self.leg_limits = np.array([j.range for j in legs])
+        leg_limits = np.array([j.range for j in legs])
+        self._check_runtime_constants(leg_limits)
+        self.walker = Walker(policy, leg_limits, k1.model.opt.timestep * k1.decimation)
         # Everything else (arms, head) holds its default pose.
-        held = [k1.joint(name) for name in policy.joint_names if name not in policy.leg_names]
+        held = [k1.joint(name) for name in policy.held_names]
         self.held_actuators = np.array([by_joint[j.id] for j in held])
-        index = {name: i for i, name in enumerate(policy.joint_names)}
-        self.held_targets = policy.default_joint_pos[[index[k1.joint_name(j)] for j in held]]
+        self.held_targets = policy.held_default
         self.trunk = model.body("robot/Trunk").id
         self.gyro = model.sensor("robot/imu_ang_vel")
         self.reset()
 
+    def _check_runtime_constants(self, leg_limits: np.ndarray) -> None:
+        """The robot has no MuJoCo model, so policy_runtime keeps copies: check them here."""
+        dt = self.k1.model.opt.timestep * self.k1.decimation
+        if abs(dt - STEP_DT) > 1e-9:
+            print(f"warning: policy step is {dt} s, policy_runtime.STEP_DT says {STEP_DT} s", flush=True)
+        copied = np.array([K1_LEG_LIMITS[name] for name in self.policy.leg_names])
+        if not np.allclose(copied, leg_limits, atol=1e-6):
+            print("warning: the model's leg joint limits differ from policy_runtime.K1_LEG_LIMITS", flush=True)
+
     def reset(self) -> None:
-        self.last_action = np.zeros(len(self.policy.leg_names) + 1)  # clipped, as the robot used it
-        self.phase = 0.0
-        self.frequency = 0.0
-        self.buffers = [deque(maxlen=h) if h > 0 else None for h in self.policy.history]
+        self.walker.reset()
         self.k1.data.ctrl[self.leg_actuators] = self.policy.leg_default
         self.k1.data.ctrl[self.held_actuators] = self.held_targets
 
-    def standing(self) -> bool:
-        return bool(np.all(self.command.get() == 0.0))
-
-    def term(self, name: str) -> np.ndarray:
+    def sensors(self) -> Sensors:
         data = self.k1.data
-        if name == "base_ang_vel":
-            return data.sensordata[self.gyro.adr[0] : self.gyro.adr[0] + 3].copy()
-        if name == "projected_gravity":
-            return data.xmat[self.trunk].reshape(3, 3).T @ np.array([0.0, 0.0, -1.0])
-        if name == "joint_pos":
-            return data.qpos[self.qpos_adr] - self.policy.leg_default
-        if name == "joint_vel":
-            return data.qvel[self.qvel_adr].copy()
-        if name == "actions":
-            return self.last_action.copy()
-        if name == "command":
-            return self.command.get()
-        if name == "gait":
-            if self.frequency <= 1.0e-8:
-                return np.zeros(2)
-            angle = 2.0 * np.pi * self.phase
-            return np.array([np.cos(angle), np.sin(angle)])
-        raise KeyError(f"play.py does not know the observation term '{name}', add it to Controller.term")
-
-    def observation(self) -> np.ndarray:
-        parts = []
-        for i, name in enumerate(self.policy.terms):
-            value = np.clip(self.term(name) * self.policy.scales[i], *self.policy.clips[i])
-            buffer = self.buffers[i]
-            if buffer is None:
-                parts.append(value)
-                continue
-            if not buffer:  # mjlab fills a fresh history with the first value
-                buffer.extend([value] * buffer.maxlen)
-            buffer.append(value)
-            parts.append(np.concatenate(buffer))
-        obs = np.concatenate(parts)
-        if obs.shape[0] != self.policy.obs_size:
-            sys.exit(f"built {obs.shape[0]} observations, the policy wants {self.policy.obs_size}")
-        return obs
-
-    def act(self, action: np.ndarray) -> None:
-        p = self.policy
-        legs = np.clip(action[:-1], -p.leg_action_limit, p.leg_action_limit)
-        offset = float(np.clip(action[-1], -p.gait_frequency_limit, p.gait_frequency_limit))
-        self.last_action = np.append(legs, offset)
-        targets = np.clip(p.leg_default + p.action_scale * legs, self.leg_limits[:, 0], self.leg_limits[:, 1])
-        self.k1.data.ctrl[self.leg_actuators] = targets
-        self.k1.data.ctrl[self.held_actuators] = self.held_targets
-        # The gait clock moves on right after the policy acts, as in k1_walk.gait.GaitAction.
-        self.frequency = 0.0 if self.standing() else p.gait_frequency + offset
-        self.phase = (self.phase + self.k1.model.opt.timestep * self.k1.decimation * self.frequency) % 1.0
+        return Sensors(
+            gyro=data.sensordata[self.gyro.adr[0] : self.gyro.adr[0] + 3].copy(),
+            projected_gravity=data.xmat[self.trunk].reshape(3, 3).T @ np.array([0.0, 0.0, -1.0]),
+            leg_pos=data.qpos[self.qpos_adr].copy(),
+            leg_vel=data.qvel[self.qvel_adr].copy(),
+        )
 
     def step(self) -> None:
-        self.act(self.policy(self.observation()))
+        targets = self.walker.step(self.sensors(), self.command.get())
+        self.k1.data.ctrl[self.leg_actuators] = targets
+        self.k1.data.ctrl[self.held_actuators] = self.held_targets
         for _ in range(self.k1.decimation):
             mujoco.mj_step(self.k1.model, self.k1.data)
 

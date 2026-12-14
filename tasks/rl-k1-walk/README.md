@@ -72,6 +72,12 @@ Output, 13 numbers:
 
 Arms and head hold their default pose.
 
+## Run it on the real K1
+
+`robot/` has a sensor rate check and a deploy script for the physical robot through
+Booster's Python SDK, sharing `policy_runtime.py` with `play.py`. It is untested on
+hardware so far: read [robot/README.md](robot/README.md) first.
+
 ## Where it comes from
 
 * **Robot model, scene and domain randomization**: Team Whirlwind's
