@@ -15,7 +15,9 @@ solo ml logs rl-k1-walk -f
 Metrics go to MLflow (experiment `rl-k1-walk`). Checkpoints are saved every 250
 iterations to `logs/<run id>/` and to MLflow under `checkpoints/`; each save also
 writes an ONNX export. At the end `logs/<run id>/policy.onnx` is the final policy,
-logged to MLflow under `policy/`. A requeued job resumes from its newest
+logged to MLflow under `policy/`. `Metrics/falls_per_s_standing` and
+`Metrics/falls_per_s_walking` show how often robots fall while told to stand or
+to walk. A requeued job resumes from its newest
 checkpoint (`--no-resume` turns that off).
 
 Other options: `--mjlab-task Solo-K1-Walk-Rough` (up to 10 cm of bumps and
@@ -75,7 +77,10 @@ the motors' PD controllers (gains in the metadata).
   (Apache-2.0): a gait clock (1.5 Hz) with a reward for lifting the left foot
   around phase 0.25 and the right one around 0.75 while the other stands (their
   `feet_swing`), so the feet take turns instead of shuffling or hopping together
-  (`k1_walk/gait.py`). Also a penalty for a stance narrower than 15 cm (their
+  (`k1_walk/gait.py`). A trunk-height penalty (their `base_height`) so it
+  stands upright instead of crouching, and 10 % slow commands within ±0.2 m/s
+  (their `slow_proportion`) so it learns to walk slowly (`k1_walk/commands.py`).
+  Also a penalty for a stance narrower than 15 cm (their
   `feet_distance`; the K1 stands with 19 cm between the feet), so the legs never
   cross. Worth trying next from their walk: letting the policy adjust the step
   frequency (their 13th action), legs-only control with fixed arms,

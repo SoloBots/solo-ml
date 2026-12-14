@@ -19,12 +19,16 @@ from mjlab.managers.reward_manager import RewardTermCfg
 from mjlab.managers.scene_entity_config import SceneEntityCfg
 from mjlab.tasks.velocity import mdp
 
+from k1_walk.commands import SlowAndFastVelocityCommandCfg
 from k1_walk.gait import GaitClockCfg, feet_swing
-from k1_walk.rewards import feet_too_close
+from k1_walk.rewards import base_height_l2, feet_too_close
 
 # Sideways gap between the foot sites in the home pose is 0.192 m (B-Human's
 # feet_distance_ref is the same). Below this the stance counts as too narrow.
 MIN_FEET_DISTANCE = 0.15
+
+# Trunk height above the soles in the home pose (0.5125 m root, sole 2.4 mm up).
+BASE_HEIGHT = 0.51
 
 # Command ranges for playing / evaluating. The training ranges grow through
 # booster_mjlab's command curriculum up to x in (-1.5, 1.75) m/s.
@@ -51,10 +55,27 @@ def _solo_changes(cfg: ManagerBasedRlEnvCfg, play: bool) -> ManagerBasedRlEnvCfg
         },
     )
 
+    # B-Human: keep the trunk at standing height (their `base_height`, -40 with
+    # tracking weights a third of ours). Without it the policy crouches and falls
+    # when told to stand. 5 cm too low costs 0.25 per step.
+    cfg.rewards["base_height"] = RewardTermCfg(
+        func=base_height_l2,
+        weight=-100.0,
+        params={
+            "target_height": BASE_HEIGHT,
+            "asset_cfg": SceneEntityCfg("robot", site_names=("left_foot_sole", "right_foot_sole")),
+        },
+    )
+
+    # B-Human: 10 % slow commands (|v| <= 0.2), so slow walking gets practised.
+    assert cfg.commands is not None
+    twist_cfg = cfg.commands["twist"]
+    assert isinstance(twist_cfg, mdp.UniformVelocityCommandCfg)
+    cfg.commands["twist"] = SlowAndFastVelocityCommandCfg.from_cfg(twist_cfg, rel_slow_envs=0.1)
+
     # B-Human: a gait clock and a reward for lifting the foot whose turn it is, so
     # the feet alternate instead of moving together (see gait.py). The clock must be
     # the last observation term, symmetry.py relies on it.
-    assert cfg.commands is not None
     cfg.commands["gait"] = GaitClockCfg(twist_command_name="twist")
     for group in ("actor", "critic"):
         cfg.observations[group].terms["gait"] = ObservationTermCfg(
