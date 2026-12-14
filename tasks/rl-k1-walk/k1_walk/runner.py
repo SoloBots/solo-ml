@@ -6,11 +6,13 @@ which does not fit the 12 leg actions here, so this builds on mjlab's runner.
 
 from __future__ import annotations
 
+import onnx
 from mjlab.rl.exporter_utils import attach_metadata_to_onnx
 from mjlab.tasks.velocity.rl import VelocityOnPolicyRunner
 
 from k1_walk.env_cfg import LEG_JOINTS
 from k1_walk.gait import FREQUENCY_LIMIT, GAIT_FREQUENCY, LEG_ACTION_LIMIT
+from k1_walk.motors import robot_gains
 
 
 class WalkRunner(VelocityOnPolicyRunner):
@@ -18,6 +20,12 @@ class WalkRunner(VelocityOnPolicyRunner):
         super().save(path, infos)
         _, _, onnx_path = self._get_export_paths(path)
         if onnx_path.exists():
+            meta = {e.key: e.value for e in onnx.load(str(onnx_path), load_external_data=False).metadata_props}
+            robot_kp, robot_kd = robot_gains(
+                meta["joint_names"].split(","),
+                [float(x) for x in meta["joint_stiffness"].split(",")],
+                [float(x) for x in meta["joint_damping"].split(",")],
+            )
             attach_metadata_to_onnx(
                 str(onnx_path),
                 {
@@ -26,5 +34,9 @@ class WalkRunner(VelocityOnPolicyRunner):
                     "leg_action_limit": LEG_ACTION_LIMIT,
                     "gait_frequency": GAIT_FREQUENCY,
                     "gait_frequency_limit": FREQUENCY_LIMIT,
+                    # PD gains for the real robot (joint_names order). joint_stiffness and
+                    # joint_damping are the simulation's: its ankles are scaled (motors.py).
+                    "robot_joint_stiffness": robot_kp,
+                    "robot_joint_damping": robot_kd,
                 },
             )

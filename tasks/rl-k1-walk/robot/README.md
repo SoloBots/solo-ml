@@ -140,13 +140,16 @@ Open questions that only the robot can answer:
   as B-Human's K1 code does in its normal position mode. `--ankle torque` does what
   Booster's booster_gym deploy does: the ankle PD runs here in joint space and goes
   out as torque (kp = 0), which the robot maps through the transposed Jacobian
-  (limit `--ankle-torque-limit`, 38.3 Nm).
-* **Torques.** Training clips the leg motors at B-Human's limits (hip pitch 40,
-  hip roll 50, hip yaw 30, knee 56, ankles 36 Nm) and penalizes torques above
-  30/35/20/40/20 Nm. Policies trained before that change could use booster_mjlab's
-  motor peaks (up to 112 Nm at the knee): do not take those to the robot. The robot
-  itself does not clip in `--ankle pd` mode, so the limits only hold as far as the
-  policy learned to respect them.
+  (limit `--ankle-torque-limit`, 30 Nm, Booster's ankle motor peak).
+* **Torques.** Training uses Booster's peak torques with speed-dependent curves
+  and a 30 Nm hip pitch (`k1_walk/motors.py`). Policies trained before that could
+  rely on torques the robot cannot give: do not take them to the robot. Booster's
+  firmware caps the motor current, so a policy asking for more simply gets less
+  (the joint stalls and the robot may fall). `tau_est` in low_state is the torque
+  before that cap and can read far above it (B-Human saw -75 Nm at a hip pitch).
+* **Ankle gains.** The simulated ankles are scaled for the parallel linkage
+  (pitch ×1.4, roll ×0.4). deploy.py sends the unscaled robot gains from the
+  policy's `robot_joint_*` metadata (ankles kp 50, kd 2), as B-Human does.
 * **IMU frame.** Projected gravity comes from the IMU's roll/pitch (Z-Y-X, as in
   booster_gym) and the gyro is used as is: both assume the IMU frame is the
   trunk frame. Check with the lean test in step 1.

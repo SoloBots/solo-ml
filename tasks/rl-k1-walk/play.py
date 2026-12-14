@@ -25,6 +25,7 @@ On macOS the viewer needs ``uv run mjpython play.py ...``.
 from __future__ import annotations
 
 import argparse
+import re
 import sys
 import threading
 import time
@@ -34,6 +35,7 @@ import mujoco
 import numpy as np
 
 import k1_walk
+from k1_walk import motors
 from k1_walk.env_cfg import PLAY_ANG_VEL_Z, PLAY_LIN_VEL_X, PLAY_LIN_VEL_Y
 from policy_runtime import K1_LEG_LIMITS, STEP_DT, Policy, Sensors, Walker
 
@@ -108,7 +110,35 @@ class K1:
         cfg.sim.mujoco.apply(self.model)
         self.decimation = cfg.decimation
         self.data = mujoco.MjData(self.model)
+        self._bind_torque_curves(cfg.scene.entities["robot"])
         self.reset()
+
+    def _bind_torque_curves(self, robot_cfg) -> None:
+        """The motors' torque-speed curves, as in training (k1_walk/motors.py)."""
+        params = {}
+        for actuator in robot_cfg.articulation.actuators:
+            if isinstance(actuator, motors.MotorActuatorCfg):
+                for pattern in actuator.target_names_expr:
+                    params[pattern] = motors.curve_params(actuator.motor)
+        model = self.model
+        self.curve_act, rows = [], []
+        for i in range(model.nu):
+            name = self.joint_name(model.joint(int(model.actuator_trnid[i, 0])))
+            match = [p for p in params if re.fullmatch(p, name)]
+            if match:
+                self.curve_act.append(i)
+                rows.append(params[match[0]])
+        self.curve_act = np.array(self.curve_act, dtype=int)
+        self.curve_dof = model.jnt_dofadr[model.actuator_trnid[self.curve_act, 0]]
+        self.curve = np.array(rows).T if rows else None
+
+    def step(self) -> None:
+        """One physics step, with the torque limits for the current joint speeds."""
+        if self.curve is not None:
+            lower, upper = motors.effort_range(self.data.qvel[self.curve_dof], *self.curve, np.where)
+            self.model.actuator_forcerange[self.curve_act, 0] = lower
+            self.model.actuator_forcerange[self.curve_act, 1] = upper
+        mujoco.mj_step(self.model, self.data)
 
     def reset(self) -> None:
         if self.model.nkey:
@@ -183,7 +213,7 @@ class Controller:
         self.k1.data.ctrl[self.leg_actuators] = targets
         self.k1.data.ctrl[self.held_actuators] = self.held_targets
         for _ in range(self.k1.decimation):
-            mujoco.mj_step(self.k1.model, self.k1.data)
+            self.k1.step()
 
 
 def run_headless(k1: K1, ctrl: Controller, seconds: float) -> None:

@@ -172,7 +172,7 @@ class _Sim:
             if ahead > 0:
                 time.sleep(ahead)
             self._apply()
-            self.mujoco.mj_step(self.k1.model, self.k1.data)
+            self.k1.step()
             steps += 1
             if self.mode == RobotMode.kCustom:
                 self.min_height = min(self.min_height, float(self.k1.data.qpos[2]))

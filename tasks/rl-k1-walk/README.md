@@ -85,6 +85,21 @@ hardware so far: read [robot/README.md](robot/README.md) first.
   (Apache-2.0), used as a pinned dependency, not copied. Its K1 model has
   real-robot joint limits, motor armature, actuator delay and domain
   randomization (friction, PD gains, masses, encoder bias, pushes).
+* **Motors** (`k1_walk/motors.py`), on advice from B-Human's K1 developer:
+  * Booster's published peak torques (hip roll 57, hip yaw 30, knee 96, ankle
+    motors 30, arms 14, head 6 Nm), with the hip pitch held at 30 Nm (Booster: 40)
+    because higher torques put B-Human's hip pitch motors into a protect mode;
+  * above standstill the torque falls with speed to 0 at Booster's peak speed
+    (a quarter ellipse; his version bends it through points of the motor maker's
+    curves, which can go into `MOTORS` once we have them);
+  * the parallel-ankle trick from Booster's booster_train: in simulation every
+    ankle pitch value (torque, speed, armature, damping) is ×1.4 and every ankle
+    roll value ×0.4, stiffness unchanged. The real robot gets the unscaled gains
+    (kp 50, kd 2), which training writes into `policy.onnx` as
+    `robot_joint_stiffness`/`robot_joint_damping` for `robot/deploy.py`.
+    `play.py` keeps the scaled ankles, like training.
+  * The `torque_limits`/`torque_tiredness` rewards still measure against
+    B-Human's URDF efforts 30/35/20/40/20 Nm.
 * **Everything the policy sees, does and is rewarded for**: B-Human's K1 walk in
   [IsaacGymRL](https://github.com/bhuman/MachineLearning/tree/master/IsaacGymRL)
   (`envs/t1.py`, `envs/K1.yaml`, Apache-2.0):
@@ -98,11 +113,6 @@ hardware so far: read [robot/README.md](robot/README.md) first.
     ground are penalized, not fatal (`k1_walk/state.py`);
   * PPO: discount 0.98, 20 passes over each batch, starting action noise
     0.135 rad, their network sizes (`k1_walk/rl_cfg.py`);
-  * leg torque limits (`k1_walk/env_cfg.py`): the motors can apply at most
-    40/50/30/56/36 Nm (hip pitch, hip roll, hip yaw, knee, ankles; their
-    `torque_clipping`), and the `torque_limits`/`torque_tiredness` rewards
-    measure against their URDF efforts 30/35/20/40/20 Nm. booster_mjlab's motor
-    peaks (68/76/38/112/38 Nm) are not used: B-Human never trains for them.
 * **Differences from B-Human**, where their IsaacGym setup has no direct
   counterpart:
   * Foot contact comes from MuJoCo's contact sensor, not their sole-corner
