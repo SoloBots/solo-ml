@@ -10,3 +10,5 @@ datasets/
 pulled/
 # mjlab/RSL-RL log folders (checkpoints, exported policies)
 logs/
+
+*.onnx
