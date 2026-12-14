@@ -72,6 +72,9 @@ class Command:
             if len(values) != 3:
                 print("type: vx vy wz  (m/s, m/s, rad/s), 0 to stand, q to stop", flush=True)
                 continue
+            if not np.all(np.isfinite(values)):
+                print("commands must be finite numbers", flush=True)
+                continue
             target = np.round(np.clip(values, -self.limits, self.limits), 3) + 0.0
             with self._lock:
                 self.target = target
@@ -129,12 +132,17 @@ class Deployment:
         state = self.reader.wait(3.0)
         if state is None:
             sys.exit("No low_state within 3 s. Check --net and that the robot's services run.")
+        count, start = self.reader.count, time.monotonic()
         time.sleep(1.0)
+        rate = (self.reader.count - count) / (time.monotonic() - start)  # includes any silence
         gaps = self.reader.gaps(1.0)
-        rate = 1.0 / gaps.mean() if gaps.size else 0.0
+        age = self.reader.age()
         print(f"low_state: {rate:.0f} Hz, worst gap {gaps.max() * 1000 if gaps.size else float('inf'):.1f} ms")
-        if rate < self.args.min_state_hz:
-            sys.exit(f"low_state comes at {rate:.0f} Hz, below --min-state-hz {self.args.min_state_hz}")
+        if rate < self.args.min_state_hz or age > 0.05:
+            sys.exit(
+                f"low_state comes at {rate:.0f} Hz (newest {age * 1000:.0f} ms old), "
+                f"need --min-state-hz {self.args.min_state_hz} and data younger than 50 ms"
+            )
         state = self.reader.latest()
         tilt = np.abs(state.rpy[:2]).max()
         print(f"trunk roll {state.rpy[0]:+.3f} pitch {state.rpy[1]:+.3f} rad")
@@ -153,14 +161,15 @@ class Deployment:
             ankle_torque=args.ankle == "torque",
             ankle_torque_limit=args.ankle_torque_limit,
             publish_hz=args.publish_hz,
+            max_tilt=args.max_tilt,
         )
         input("\nRobot in PREP mode, on a gantry or held? Enter takes control (CUSTOM mode), Ctrl+C aborts ...")
         start = self.reader.latest().q.copy()
         self.commander.set_targets(start)  # hold the current pose first: no jump
         self.commander.publish_once()
         self.commander.start()
-        if not self.commander.change_mode(sdk.RobotMode.kCustom):
-            raise RuntimeError("could not switch to CUSTOM mode")
+        if not self.commander.enter_custom():
+            raise RuntimeError(self.commander.fault or "could not switch to CUSTOM mode")
         print(f"CUSTOM mode. Moving to the default pose in {args.ramp_seconds:.1f} s ...", flush=True)
         steps = max(1, int(args.ramp_seconds / STEP_DT))
         for i in range(1, steps + 1):
@@ -275,8 +284,9 @@ def main() -> None:
     parser.add_argument(
         "--ankle",
         choices=("torque", "pd"),
-        default="torque",
-        help="torque: ankle PD here, sent as torque (Booster's deploy); pd: position targets like the other joints",
+        default="pd",
+        help="pd: position targets like the other joints (B-Human's K1 code); "
+        "torque: ankle PD here, sent as torque (Booster's booster_gym deploy)",
     )
     parser.add_argument("--ankle-torque-limit", type=float, default=ANKLE_TORQUE_LIMIT, help="Nm")
     parser.add_argument("--ramp-seconds", type=float, default=2.0)

@@ -65,6 +65,28 @@ def check_sdk(sdk, seconds: float) -> int:
     return 0
 
 
+def dump_robot_model(sdk, path: str) -> None:
+    """Asks the robot for its own model (GetRobotModel RPC, read-only) and saves it."""
+    import json
+
+    client = sdk.B1LocoClient()
+    client.Init()
+    try:
+        text = client.GetRobotModel().to_json_str()
+    except Exception as error:  # noqa: BLE001 - older firmware may not have it
+        print(f"GetRobotModel failed: {error}")
+        return
+    Path(path).write_text(text)
+    model = (json.loads(text) or {}).get("robot_model") or {}
+    print(f"\nrobot model saved to {path}. Joints (lower, upper, effort Nm, velocity rad/s):")
+    for joint in model.get("joints", []) or []:
+        limit = joint.get("limit") or {}
+        print(
+            f"  {joint.get('name', '?'):24s} {joint.get('type', ''):10s} "
+            f"{limit.get('lower', '')} {limit.get('upper', '')} {limit.get('effort', '')} {limit.get('velocity', '')}"
+        )
+
+
 def check_ros2(seconds: float) -> int:
     import rclpy
     from booster_interface.msg import LowState
@@ -103,6 +125,11 @@ def main() -> None:
     parser.add_argument("--seconds", type=float, default=10.0)
     parser.add_argument("--ros2", action="store_true", help="subscribe with rclpy instead of Booster's SDK")
     parser.add_argument("--fake-robot", action="store_true", help="simulated K1 from fake_sdk.py")
+    parser.add_argument(
+        "--robot-model",
+        metavar="FILE",
+        help="also save the robot's own model (joints, limits, efforts) from the GetRobotModel RPC to FILE",
+    )
     args = parser.parse_args()
 
     if args.ros2:
@@ -113,6 +140,8 @@ def main() -> None:
         import booster_robotics_sdk_python as sdk
     sdk.ChannelFactory.Instance().Init(0, args.net)
     code = check_sdk(sdk, args.seconds)
+    if args.robot_model and not args.fake_robot:
+        dump_robot_model(sdk, args.robot_model)
     if args.fake_robot:
         sdk.shutdown()
     sys.exit(code)

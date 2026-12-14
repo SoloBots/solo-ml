@@ -139,8 +139,10 @@ class Commander:
     robot's serial-to-parallel conversion only has to map torques, which it does
     linearly with the transposed Jacobian. That needs the high publish rate.
 
-    The watchdog switches to damping mode when ``low_state`` stops arriving or, once
-    ``expect_targets`` is set, when the policy stops sending targets.
+    The watchdog switches to damping mode when ``low_state`` stops arriving, the trunk
+    tilts more than ``max_tilt``, a publish fails or, once ``expect_targets`` is set,
+    when the policy stops sending targets. It runs whenever the thread publishes,
+    also while deploy.py waits for Enter.
     """
 
     def __init__(
@@ -154,12 +156,14 @@ class Commander:
         publish_hz: float,
         state_timeout: float = 0.1,
         targets_timeout: float = 0.1,
+        max_tilt: float = float("inf"),
     ) -> None:
         self.sdk, self.reader = sdk, reader
         self.kp, self.kd = np.asarray(kp, dtype=float), np.asarray(kd, dtype=float)
         self.ankle_torque, self.ankle_torque_limit = ankle_torque, ankle_torque_limit
         self.period = 1.0 / publish_hz
         self.state_timeout, self.targets_timeout = state_timeout, targets_timeout
+        self.max_tilt = max_tilt
         self.publisher = sdk.B1LowCmdPublisher()
         self.publisher.InitChannel()
         self.client = sdk.B1LocoClient()
@@ -209,7 +213,8 @@ class Commander:
         if targets is None or state is None:
             raise RuntimeError("publish_once needs targets and a low_state")
         self._fill(targets, state)
-        self.publisher.Write(self.msg)
+        if self.publisher.Write(self.msg) is False:
+            raise RuntimeError("joint_ctrl publish failed")
         self.sent += 1
 
     # Thread -----------------------------------------------------------------
@@ -236,13 +241,21 @@ class Commander:
             if age > self.state_timeout:
                 self.emergency(f"no low_state for {age * 1000:.0f} ms")
                 return
+            tilt = float(np.abs(self.reader.latest().rpy[:2]).max())
+            if tilt > self.max_tilt:
+                self.emergency(f"trunk tilted {tilt:.2f} rad (> {self.max_tilt})")
+                return
             if self.expect_targets:
                 with self._lock:
                     stale = now - self._targets_stamp
                 if stale > self.targets_timeout:
                     self.emergency(f"the policy sent no targets for {stale * 1000:.0f} ms")
                     return
-            self.publish_once()
+            try:
+                self.publish_once()
+            except Exception as error:  # noqa: BLE001 - any publish problem stops the robot
+                self.emergency(f"{type(error).__name__}: {error}")
+                return
 
     def stop_publishing(self) -> None:
         self._running = False
@@ -262,14 +275,29 @@ class Commander:
             return False
         return True
 
+    def enter_custom(self) -> bool:
+        """Requests CUSTOM mode unless a fault came first (checked under the mode lock)."""
+        with self._mode_lock:
+            if self.fault is not None:
+                return False
+            return self.change_mode(self.sdk.RobotMode.kCustom)
+
     def emergency(self, reason: str) -> None:
-        """Damping mode: motors go soft and the robot sinks or falls. Use a gantry."""
+        """Damping mode: motors go soft and the robot sinks or falls. Use a gantry.
+
+        Mode requests are serialized by the mode lock: a CUSTOM request in flight is
+        followed by DAMPING, and a fault that wins the lock keeps CUSTOM from being
+        sent. During a PREP handover this waits for the PREP request and drops out if
+        it went through (Booster's own stand controller then has the robot).
+        """
         with self._mode_lock:
             if self.fault is not None:
                 return
             self.fault = reason
-        print(f"\n!!! EMERGENCY STOP: {reason}. Switching to damping mode.", flush=True)
-        self.change_mode(self.sdk.RobotMode.kDamping)
+            self.expect_targets = False
+            print(f"\n!!! EMERGENCY STOP: {reason}. Switching to damping mode.", flush=True)
+            self.change_mode(self.sdk.RobotMode.kDamping)
+            self._running = False
         self.stop_publishing()
 
     def release(self) -> None:
@@ -277,13 +305,15 @@ class Commander:
         with self._mode_lock:
             if self.fault is not None:
                 return
+            self.fault = "stopping"
+            # The policy has stopped: publish its last targets until PREP is in.
+            self.expect_targets = False
+            print("Switching to PREP mode ...", flush=True)
+            if not self.change_mode(self.sdk.RobotMode.kPrepare):
+                print("PREP failed, switching to damping mode", flush=True)
+                self.change_mode(self.sdk.RobotMode.kDamping)
             self.fault = "stopped"
-        print("Switching to PREP mode ...", flush=True)
-        # Keep publishing until the mode change went through, so the joints keep
-        # their targets (and the ankles their torques) meanwhile.
-        if not self.change_mode(self.sdk.RobotMode.kPrepare):
-            print("PREP failed, switching to damping mode", flush=True)
-            self.change_mode(self.sdk.RobotMode.kDamping)
+            self._running = False
         self.stop_publishing()
 
     def close(self) -> None:

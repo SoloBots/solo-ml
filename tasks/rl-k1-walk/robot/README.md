@@ -23,11 +23,32 @@ topics are the robot's ROS 2 topics, so no ROS node is needed in between:
 | `rt/joint_ctrl` | `/joint_ctrl` | `booster_interface/msg/LowCmd` | per joint q, dq, tau, kp, kd; `cmd_type` SERIAL = ankle pitch/roll as joints |
 
 Modes are switched with `B1LocoClient.ChangeMode`: DAMPING (motors soft), PREP
-(Booster's own stand), CUSTOM (our `joint_ctrl` drives the motors). This is the
-same path Booster's own RL deploy script takes
-([booster_gym/deploy](https://github.com/BoosterRobotics/booster_gym/tree/main/deploy)).
+(Booster's own stand), CUSTOM (our `joint_ctrl` drives the motors). Everybody who
+runs their own controller on the K1 uses this channel:
+
+* B-Human's code release: no ROS, but Booster's C++ SDK. `Src/Apps/Booster/Main.cpp`
+  and `Src/Modules/Infrastructure/BoosterProvider` subscribe to `rt/low_state`,
+  publish `LowCmd` (SERIAL) on `rt/joint_ctrl` once per `low_state`, and switch
+  CUSTOM/DAMPING.
+* Booster's RL deploy script
+  ([booster_gym/deploy](https://github.com/BoosterRobotics/booster_gym/tree/main/deploy)).
+* BoosterOS (`pip install boosteros`, the documented SDK at docs.booster.tech) is a
+  higher-level layer on top of `booster_robotics_sdk_python`: its `set_joints`
+  builds the same SERIAL `LowCmd` and writes it to the same publisher.
+
 The ROS 2 message definitions are in
 [booster_robotics_sdk_ros2](https://github.com/BoosterRobotics/booster_robotics_sdk_ros2).
+
+### Serial or parallel ankles?
+
+The real K1 ankle is a parallel linkage: two motors per ankle (the SDK calls them
+"crank up/down"). The firmware converts: `low_state` carries both
+`motor_state_parallel` (the motors) and `motor_state_serial` (virtual ankle pitch
+and roll joints), and a SERIAL `LowCmd` commands the virtual joints. B-Human,
+Booster and this task all train on a serial-ankle model and command SERIAL, so
+the serial model is the right one; the parallel model only matters for simulating
+the linkage itself. `check_rates.py --robot-model model.json` saves the robot's own
+model (joint names, limits, efforts) from the `GetRobotModel` RPC for comparison.
 
 ## Setup on the robot
 
@@ -42,7 +63,7 @@ pip install -r robot/requirements.txt   # SDK, numpy, onnxruntime (aarch64 wheel
 ## Step 1: check the sensor data
 
 ```sh
-python3 robot/check_rates.py                 # on the robot
+python3 robot/check_rates.py --robot-model model.json  # on the robot
 python3 robot/check_rates.py --net <iface/ip> # from a laptop on the robot's network
 python3 robot/check_rates.py --ros2           # the same through rclpy (booster_interface built)
 ros2 topic hz /low_state                      # or plain ROS 2
@@ -115,11 +136,18 @@ Matched (read from `policy.onnx` metadata or shared code):
 
 Open questions that only the robot can answer:
 
-* **Ankles.** The real ankle is a parallel linkage; training used serial joints.
-  Default `--ankle torque` does what Booster's deploy does: the ankle PD runs here
-  in joint space and goes out as torque (kp = 0), which the robot maps through
-  the transposed Jacobian. `--ankle pd` sends plain position targets instead.
-  Torque limit 38.3 Nm (`--ankle-torque-limit`), the training model's.
+* **Ankles.** Default `--ankle pd` sends position targets with the training gains,
+  as B-Human's K1 code does in its normal position mode. `--ankle torque` does what
+  Booster's booster_gym deploy does: the ankle PD runs here in joint space and goes
+  out as torque (kp = 0), which the robot maps through the transposed Jacobian
+  (limit `--ankle-torque-limit`, 38.3 Nm).
+* **Torques.** The current training model lets the motors use booster_mjlab's
+  effort limits (hip pitch 68, hip roll 76, hip yaw 38, knee 112, ankles 38 Nm).
+  B-Human clips torques in training at 40/50/30/56/36/36 Nm, penalizes anything
+  above 30/35/20/40/20/20 Nm, and trains with gains randomized ±30 % at the ankles.
+  A policy trained with the higher limits may ask for more torque than B-Human's
+  ever does. Prefer a policy trained with B-Human's limits for the first hardware
+  runs.
 * **IMU frame.** Projected gravity comes from the IMU's roll/pitch (Z-Y-X, as in
   booster_gym) and the gyro is used as is: both assume the IMU frame is the
   trunk frame. Check with the lean test in step 1.
