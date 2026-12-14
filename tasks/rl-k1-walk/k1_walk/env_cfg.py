@@ -18,6 +18,9 @@ No AMP, no motion data, no style reward.
 
 from __future__ import annotations
 
+import dataclasses
+import re
+
 import mjlab  # noqa: F401  (load mjlab before booster_mjlab.robots, see __init__.py)
 from booster_mjlab.tasks.velocity.config.k1.env_cfgs import (
     booster_k1_flat_env_cfg,
@@ -47,6 +50,28 @@ HELD_JOINTS = ("Head_.*", ".*_Shoulder_.*", ".*_Elbow_.*")
 # B-Human's default_joint_angles. The root is 0.534 m above the soles in this pose.
 DEFAULT_LEG_POSE = {".*_Hip_Pitch": -0.2, ".*_Knee_Pitch": 0.4, ".*_Ankle_Pitch": -0.25}
 SPAWN_HEIGHT = 0.54
+
+# B-Human's torque limits for the K1 legs (Nm). The motors' own peaks, which
+# booster_mjlab uses, are much higher (hip pitch 68, hip roll 76, hip yaw 38.3,
+# knee 112, ankles 38.3); a policy trained with those may ask the real robot for
+# torques B-Human's walk never uses.
+# K1.yaml control.torque_clipping: what the simulated motors can apply at most.
+TORQUE_CLIP = {
+    ".*_Hip_Pitch": 40.0,
+    ".*_Hip_Roll": 50.0,
+    ".*_Hip_Yaw": 30.0,
+    ".*_Knee_Pitch": 56.0,
+    ".*_Ankle_.*": 36.0,
+}
+# K1_locomotion.urdf efforts: the limits the torque_limits and torque_tiredness
+# rewards measure against (B-Human's soft_torque_limit is 1).
+TORQUE_REWARD_LIMITS = {
+    ".*_Hip_Pitch": 30.0,
+    ".*_Hip_Roll": 35.0,
+    ".*_Hip_Yaw": 20.0,
+    ".*_Knee_Pitch": 40.0,
+    ".*_Ankle_.*": 20.0,
+}
 
 HISTORY = 10
 EPISODE_LENGTH_S = 30.0
@@ -168,17 +193,27 @@ def _rewards(cfg: ManagerBasedRlEnvCfg, effort_limits: dict[str, float]) -> None
     }
 
 
-def _effort_limits(cfg: ManagerBasedRlEnvCfg) -> dict[str, float]:
-    import re
-
+def _clip_leg_torques(cfg: ManagerBasedRlEnvCfg) -> None:
+    """Caps the leg actuators at B-Human's TORQUE_CLIP (MuJoCo actuator force range)."""
     robot = cfg.scene.entities["robot"]
     assert robot.articulation is not None
-    limits: dict[str, float] = {}
+    actuators = []
+    clipped: set[str] = set()
     for actuator in robot.articulation.actuators:
-        for pattern in actuator.target_names_expr:
-            if any(re.fullmatch(pattern, joint) for joint in LEG_JOINTS):
-                limits[pattern] = float(actuator.effort_limit)
-    return limits
+        patterns = [p for p in actuator.target_names_expr if p in TORQUE_CLIP]
+        if patterns:
+            if len({TORQUE_CLIP[p] for p in patterns}) != 1 or len(patterns) != len(actuator.target_names_expr):
+                raise ValueError(f"actuator group {actuator.target_names_expr} mixes torque limits")
+            actuator = dataclasses.replace(actuator, effort_limit=TORQUE_CLIP[patterns[0]])
+            clipped.update(patterns)
+        actuators.append(actuator)
+    if clipped != set(TORQUE_CLIP):
+        raise ValueError(f"no actuator group for {sorted(set(TORQUE_CLIP) - clipped)} in booster_mjlab's K1")
+    # A new articulation: booster_mjlab's is a module-level constant.
+    robot.articulation = dataclasses.replace(robot.articulation, actuators=tuple(actuators))
+    for joint in LEG_JOINTS:
+        if sum(bool(re.fullmatch(p, joint)) for p in TORQUE_CLIP) != 1:
+            raise ValueError(f"{joint} needs exactly one TORQUE_CLIP entry")
 
 
 def _bhuman(cfg: ManagerBasedRlEnvCfg, play: bool) -> ManagerBasedRlEnvCfg:
@@ -236,7 +271,8 @@ def _bhuman(cfg: ManagerBasedRlEnvCfg, play: bool) -> ManagerBasedRlEnvCfg:
         ),
     }
     _observations(cfg, play)
-    _rewards(cfg, _effort_limits(cfg))
+    _clip_leg_torques(cfg)
+    _rewards(cfg, TORQUE_REWARD_LIMITS)
 
     # booster_mjlab's curricula need its own command class. B-Human has none.
     cfg.curriculum = {}
