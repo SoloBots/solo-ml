@@ -1,0 +1,15 @@
+# SAM 3 text-prompted segmentation of the images in dataset/ (not in git, uploaded per run).
+# `solo ml pull` brings segmentations/ back next to dataset/; overlay.py draws it.
+# Change the classes with --prompt, e.g. `solo ml run sam3-segment -- --prompt "goal post"`
+# adds a class, or edit the command below.
+description = "SAM 3 segmentation of the images in dataset/ by text prompt"
+command = "python segment.py --prompt ball --prompt robot --prompt \"goal post\" --prompt \"field line\""
+
+[slurm]
+time = "02:00:00"
+mem = "16G"
+
+[files]
+# dataset/ is in .gitignore so images never end up in git; upload it anyway.
+include = ["dataset"]
+results = ["segmentations"]
