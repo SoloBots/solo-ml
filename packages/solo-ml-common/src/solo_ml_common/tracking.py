@@ -77,17 +77,25 @@ def start_run(default_task: str, params: dict[str, Any] | None = None) -> Iterat
     tags = {f"solo.{key}": value for key, value in info.items() if value}
     main_thread = threading.current_thread() is threading.main_thread()
     previous = signal.signal(signal.SIGTERM, _raise_cancelled) if main_thread else None
+    run_id = None
     try:
         with mlflow.start_run(run_name=info["run_id"], tags=tags) as run:
-            print(f"[solo-ml] MLflow run {run.info.run_id} at {mlflow.get_tracking_uri()}")
+            run_id = run.info.run_id
+            print(f"[solo-ml] MLflow run {run_id} at {mlflow.get_tracking_uri()}")
             if params:
                 mlflow.log_params(params)
-            try:
-                yield run
-            except (Cancelled, KeyboardInterrupt):
-                print("[solo-ml] cancelled, marking the MLflow run KILLED", flush=True)
+            yield run
+    except (Cancelled, KeyboardInterrupt):
+        # MLflow has already closed the run as FAILED (or not at all, if the signal hit
+        # inside its own teardown). Overwrite that by id, with further SIGTERMs ignored.
+        if main_thread:
+            signal.signal(signal.SIGTERM, signal.SIG_IGN)
+        if run_id is not None:
+            print("[solo-ml] cancelled, marking the MLflow run KILLED", flush=True)
+            if mlflow.active_run() is not None:
                 mlflow.end_run("KILLED")
-                raise
+            mlflow.MlflowClient().set_terminated(run_id, "KILLED")
+        raise
     finally:
         if main_thread:
             signal.signal(signal.SIGTERM, previous)
