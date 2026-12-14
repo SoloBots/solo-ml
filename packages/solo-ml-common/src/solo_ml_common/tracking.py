@@ -15,7 +15,9 @@ trying a task on your own machine.
 from __future__ import annotations
 
 import os
+import signal
 import socket
+import threading
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Iterator
@@ -41,11 +43,27 @@ def data_dir() -> Path:
     return path
 
 
+class Cancelled(SystemExit):
+    """Raised in the main thread when Slurm sends SIGTERM (``scancel`` or the time limit)."""
+
+    def __init__(self) -> None:
+        super().__init__(128 + signal.SIGTERM)
+
+
+def _raise_cancelled(signum, frame) -> None:
+    raise Cancelled()
+
+
 @contextmanager
 def start_run(default_task: str, params: dict[str, Any] | None = None) -> Iterator[mlflow.ActiveRun]:
     """Starts an MLflow run named after the solo run id and tagged with Slurm/git metadata.
 
     Libraries that log to the active run (Ultralytics does) pick this run up automatically.
+
+    If the job is cancelled (``solo ml cancel``, Slurm's time limit) or interrupted with
+    Ctrl+C, the run is marked KILLED instead of staying RUNNING forever. Python's default
+    SIGTERM handling ends the process at once, before MLflow can close the run, so SIGTERM
+    is turned into an exception here.
     """
     info = run_info(default_task)
     if not os.environ.get("MLFLOW_TRACKING_URI"):
@@ -57,8 +75,19 @@ def start_run(default_task: str, params: dict[str, Any] | None = None) -> Iterat
     mlflow.set_experiment(os.environ.get("MLFLOW_EXPERIMENT_NAME", info["task"]))
 
     tags = {f"solo.{key}": value for key, value in info.items() if value}
-    with mlflow.start_run(run_name=info["run_id"], tags=tags) as run:
-        print(f"[solo-ml] MLflow run {run.info.run_id} at {mlflow.get_tracking_uri()}")
-        if params:
-            mlflow.log_params(params)
-        yield run
+    main_thread = threading.current_thread() is threading.main_thread()
+    previous = signal.signal(signal.SIGTERM, _raise_cancelled) if main_thread else None
+    try:
+        with mlflow.start_run(run_name=info["run_id"], tags=tags) as run:
+            print(f"[solo-ml] MLflow run {run.info.run_id} at {mlflow.get_tracking_uri()}")
+            if params:
+                mlflow.log_params(params)
+            try:
+                yield run
+            except (Cancelled, KeyboardInterrupt):
+                print("[solo-ml] cancelled, marking the MLflow run KILLED", flush=True)
+                mlflow.end_run("KILLED")
+                raise
+    finally:
+        if main_thread:
+            signal.signal(signal.SIGTERM, previous)
