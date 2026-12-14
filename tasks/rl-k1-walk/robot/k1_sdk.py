@@ -244,23 +244,27 @@ class Commander:
                 continue
             age = self.reader.age()
             if age > self.state_timeout:
-                self.emergency(f"no low_state for {age * 1000:.0f} ms")
-                return
+                if self.emergency(f"no low_state for {age * 1000:.0f} ms"):
+                    return
+                continue
             tilt = float(np.abs(self.reader.latest().rpy[:2]).max())
             if tilt > self.max_tilt:
-                self.emergency(f"trunk tilted {tilt:.2f} rad (> {self.max_tilt})")
-                return
+                if self.emergency(f"trunk tilted {tilt:.2f} rad (> {self.max_tilt})"):
+                    return
+                continue
             if self.expect_targets:
                 with self._lock:
                     stale = now - self._targets_stamp
                 if stale > self.targets_timeout:
-                    self.emergency(f"the policy sent no targets for {stale * 1000:.0f} ms")
-                    return
+                    if self.emergency(f"the policy sent no targets for {stale * 1000:.0f} ms"):
+                        return
+                    continue
             try:
                 self.publish_once()
             except Exception as error:  # noqa: BLE001 - any publish problem stops the robot
-                self.emergency(f"{type(error).__name__}: {error}")
-                return
+                if self.emergency(f"{type(error).__name__}: {error}"):
+                    return
+                continue
 
     def _publish_last(self) -> None:
         try:
@@ -294,23 +298,32 @@ class Commander:
                 return False
             return self.change_mode(self.sdk.RobotMode.kCustom)
 
-    def emergency(self, reason: str) -> None:
+    def emergency(self, reason: str) -> bool:
         """Damping mode: motors go soft and the robot sinks or falls. Use a gantry.
 
         Mode requests are serialized by the mode lock: a CUSTOM request in flight is
         followed by DAMPING, and a fault that wins the lock keeps CUSTOM from being
         sent. During a PREP handover the watchdog is off and the last command keeps
         going out until release() is done; release() falls back to DAMPING itself.
+
+        Returns False, without waiting, when a PREP handover holds the mode lock (the
+        publisher then keeps publishing), else True once the fault is handled.
         """
-        with self._mode_lock:
+        while not self._mode_lock.acquire(timeout=0.002):
+            if self.fault == "stopping":
+                return False
+        try:
             if self.fault is not None:
-                return
+                return self.fault != "stopping"
             self.fault = reason
             self.expect_targets = False
             print(f"\n!!! EMERGENCY STOP: {reason}. Switching to damping mode.", flush=True)
             self.change_mode(self.sdk.RobotMode.kDamping)
             self._running = False
+        finally:
+            self._mode_lock.release()
         self.stop_publishing()
+        return True
 
     def release(self) -> None:
         """Normal stop: hand the robot back to its own PREP (stand) controller."""
