@@ -67,10 +67,17 @@ def _solo_changes(cfg: ManagerBasedRlEnvCfg, play: bool) -> ManagerBasedRlEnvCfg
         },
     )
 
-    # B-Human: a fixed cost for falling (their `terminate`, -100). booster_mjlab has
-    # none, and the first run's standing robots fell all the time (illegal_contact
-    # about 8 per step at the end). -200 * 0.02 s = -4, about a second of reward.
-    cfg.rewards["termination"] = RewardTermCfg(func=mdp.is_terminated, weight=-200.0)
+    # B-Human: a fixed cost for falling (their `terminate`, -100 * dt for each of the
+    # 0.1 s before the reset, about 5 s of their tracking reward). booster_mjlab has
+    # none. At -200 (-4 per fall, about 1 s of reward) robots told to stand learned
+    # to fall on purpose: standing costs a little every step, falling once is cheaper.
+    # -1000 * 0.02 s = -20 per fall, about 4-5 s of reward.
+    cfg.rewards["termination"] = RewardTermCfg(func=mdp.is_terminated, weight=-1000.0)
+
+    # B-Human starts robots at about 0.3 m/s (init_base_lin_vel_xy), booster_mjlab at
+    # up to 1 m/s. A robot told to stand can only survive that by stepping.
+    reset_base = cfg.events["reset_base"]
+    reset_base.params["velocity_range"].update({"x": (-0.3, 0.3), "y": (-0.3, 0.3), "z": (0.0, 0.1)})
 
     # B-Human: 10 % slow commands (|v| <= 0.2), so slow walking gets practised.
     assert cfg.commands is not None
