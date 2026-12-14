@@ -35,7 +35,7 @@ uv run python play.py policy.onnx --headless --cmd 0.5 0 0 --seconds 10
 ```
 
 In the viewer, Up/Down change the forward speed, `,`/`.` the sideways speed,
-Left/Right the turn rate (steps of 0.1), Home stops. You can also type `vx vy wz`
+Left/Right the turn rate (steps of 0.1), Home stands still (all zero). You can also type `vx vy wz`
 in the terminal. On macOS start it with `uv run mjpython play.py ...`.
 
 `play.py` does not use mjlab's simulator: it builds the same K1 scene, then steps
@@ -51,43 +51,60 @@ echo 'export GALLIUM_DRIVER=d3d12' >> ~/.bashrc && source ~/.bashrc
 
 ### What the policy sees and does (50 Hz)
 
+The setup follows B-Human's K1 walk (see below).
+
 | Input | Size | |
 | --- | --- | --- |
-| `base_ang_vel` | 3 | IMU gyro, rad/s |
-| `projected_gravity` | 3 | gravity direction in the trunk frame |
-| `joint_pos` | 22 | joint angle minus the default pose |
-| `joint_vel` | 22 | joint velocity |
-| `actions` | 22 | the previous output |
+| `projected_gravity` | 3 × 10 | gravity direction in the trunk frame, last 10 steps |
+| `base_ang_vel` | 3 × 10 | IMU gyro, rad/s, last 10 steps |
+| `joint_pos` | 12 × 10 | leg joint angles minus the default pose, last 10 steps |
+| `actions` | 13 × 10 | the previous outputs (clipped), last 10 steps |
 | `command` | 3 | vx, vy (m/s), wz (rad/s) |
 | `gait` | 2 | gait clock: cos and sin of the phase, (0, 0) while standing |
+| `joint_vel` | 12 | leg joint speeds × 0.1 |
 
-Output: 22 joint position targets, `default + action_scale * action`, tracked by
-the motors' PD controllers (gains in the metadata).
+Output, 13 numbers:
+
+* 12 leg joint targets in radians, `default + clip(action, ±2)`, within the joint
+  limits, tracked by the motors' PD controllers.
+* Step frequency: 1.5 Hz + `clip(action, ±0.5)`. An all-zero command means
+  "stand": the frequency is 0 and the clock stops. Any other command walks.
+
+Arms and head hold their default pose.
 
 ## Where it comes from
 
-* **Robot model, environment and PPO settings**: Team Whirlwind's
+* **Robot model, scene and domain randomization**: Team Whirlwind's
   [booster_mjlab](https://github.com/IntelligentRoboticsLab/booster_mjlab)
-  (Apache-2.0), used as a pinned dependency, not copied. We use its plain-PPO
-  K1 velocity task (`Mjlab-Velocity-Flat-DA-Booster-K1`, the one without AMP)
-  with left/right mirror augmentation. Its K1 model has real-robot joint limits,
-  motor armature and torque limits, actuator delay and domain randomization
-  (friction, PD gains, masses, encoder bias, pushes).
-* **From B-Human's** [IsaacGymRL](https://github.com/bhuman/MachineLearning/tree/master/IsaacGymRL)
-  (Apache-2.0): a gait clock (1.5 Hz) with a reward for lifting the left foot
-  around phase 0.25 and the right one around 0.75 while the other stands (their
-  `feet_swing`), so the feet take turns instead of shuffling or hopping together
-  (`k1_walk/gait.py`). A trunk-height penalty (their `base_height`) so it
-  stands upright instead of crouching, a cost for falling (their `terminate`),
-  and 10 % slow commands within ±0.2 m/s
-  (their `slow_proportion`) so it learns to walk slowly (`k1_walk/commands.py`).
-  Also a penalty for a stance narrower than 15 cm (their
-  `feet_distance`; the K1 stands with 19 cm between the feet), so the legs never
-  cross. Worth trying next from their walk: letting the policy adjust the step
-  frequency (their 13th action), legs-only control with fixed arms,
-  observation history, foot yaw and roll terms.
+  (Apache-2.0), used as a pinned dependency, not copied. Its K1 model has
+  real-robot joint limits, motor armature and torque limits, actuator delay and
+  domain randomization (friction, PD gains, masses, encoder bias, pushes).
+* **Everything the policy sees, does and is rewarded for**: B-Human's K1 walk in
+  [IsaacGymRL](https://github.com/bhuman/MachineLearning/tree/master/IsaacGymRL)
+  (`envs/t1.py`, `envs/K1.yaml`, Apache-2.0):
+  * default leg pose, legs-only actions with a learned step frequency, gait
+    clock (`k1_walk/gait.py`);
+  * observation history and sensor noise (`k1_walk/env_cfg.py`);
+  * command sampling: x −1…2 m/s, y ±1 m/s, turn ±1.5 rad/s, new command every
+    8–12 s, 10 % standing, 10 % slow (`k1_walk/commands.py`);
+  * all 30 reward terms with their weights (`k1_walk/rewards.py`);
+  * episodes end 0.1 s after the trunk drops below 0.2 m; other contacts with the
+    ground are penalized, not fatal (`k1_walk/state.py`);
+  * PPO: discount 0.98, 20 passes over each batch, starting action noise
+    0.135 rad, their network sizes (`k1_walk/rl_cfg.py`).
+* **Differences from B-Human**, where their IsaacGym setup has no direct
+  counterpart:
+  * Foot contact comes from MuJoCo's contact sensor, not their sole-corner
+    height check. The ground height for `base_height` is the lower sole, not the
+    terrain height under the trunk.
+  * Pushes and the other randomization are booster_mjlab's, not B-Human's kicks.
+    The extra sensor noise B-Human adds to the history of standing robots is not
+    ported.
+  * PPO is RSL-RL's: left/right mirroring by data augmentation instead of their
+    symmetry loss, and the action noise clamped to 0.1–0.2 rad instead of their
+    entropy target.
 * `booster_mjlab` pins an older mjlab on MuJoCo 3.11; `pyproject.toml` overrides
   it with mjlab's main branch (MuJoCo 4.0), which runs its K1 tasks unchanged.
 
-All of our own changes to the booster_mjlab task are in `_solo_changes()` in
-`k1_walk/env_cfg.py`.
+Policies trained before this layout (22 actions) do not run with this `play.py`.
+Use the `play.py` from the commit they were trained on.
