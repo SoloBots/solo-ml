@@ -21,7 +21,7 @@ cd tasks/sam3-segment && uv run python overlay.py   # -> overlays/
 `dataset/` (`solo ml pull --all` gets the whole run folder as before).
 
 The classes are the `--prompt` arguments of the `command` in `task.toml`. Add more for
-one run with `solo ml run sam3-segment -- --prompt "goal post"`, or change the score
+one run with `solo ml run sam3-segment -- --prompt referee`, or change the score
 cut-off with `-- --threshold 0.3`. A requeued job skips images that already have a
 result.
 
@@ -51,6 +51,7 @@ For every `dataset/<path>` there is `segmentations/<path>.npz` (`a.jpg` ->
 | `labels`  | int16 (N,)            | index into `prompts`                              |
 | `prompts` | str (P,)              | the prompts of the run                            |
 | `size`    | int32 (2,)            | height, width (after EXIF rotation)               |
+| `settings`| str                   | JSON of model, prompts and thresholds used        |
 
 `segmentations/index.json` has the prompts, thresholds and image list.
 `sam3_output.py` loads it:
