@@ -9,6 +9,7 @@ file name plus ``.npz``, so ``a.jpg`` and ``a.png`` never collide) with:
 * ``labels``  int16   (N,)       index into ``prompts``: which text prompt found the instance
 * ``prompts`` str     (P,)       the text prompts of the run, in order
 * ``size``    int32   (2,)       height, width of the (EXIF-rotated) image
+* ``settings`` str               JSON of the model, prompts and thresholds that made it
 
 ``segmentations/index.json`` lists the prompts, the settings and every image.
 
@@ -56,7 +57,7 @@ def result_path(out_dir: Path, image: str) -> Path:
     return out_dir / (image + SUFFIX)
 
 
-def save(out_dir: Path, seg: Segmentation) -> Path:
+def save(out_dir: Path, seg: Segmentation, settings: str = "") -> Path:
     path = result_path(out_dir, seg.image)
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + ".tmp")
@@ -69,6 +70,7 @@ def save(out_dir: Path, seg: Segmentation) -> Path:
             labels=seg.labels.astype(np.int16),
             prompts=np.array(seg.prompts, dtype=str),
             size=np.array(seg.size, dtype=np.int32),
+            settings=np.array(settings),
         )
     # Replace in one step, so a job killed mid-write never leaves half a result behind.
     os.replace(tmp, path)

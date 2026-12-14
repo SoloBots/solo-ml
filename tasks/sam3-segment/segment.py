@@ -45,6 +45,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--dtype", choices=["float32", "bfloat16"], default="float32")
     parser.add_argument("--overwrite", action="store_true", help="redo images that have results")
     args = parser.parse_args()
+    if args.batch < 1:
+        parser.error("--batch must be at least 1")
     if not args.prompts:
         parser.error("give at least one --prompt")
     if len(set(args.prompts)) != len(args.prompts):
@@ -118,20 +120,21 @@ def segment_batch(model, processor, images, prompts, args, device, dtype) -> lis
     return segs
 
 
-def is_done(out: Path, image: str, prompts: list[str]) -> bool:
-    """True if the image already has a result for exactly these prompts (a requeued job)."""
+def is_done(out: Path, image: str, settings: str) -> bool:
+    """True if the image already has a result made with the same settings (a requeued job)."""
     path = result_path(out, image)
     if not path.exists():
         return False
     try:
         with np.load(path) as data:
-            return [str(p) for p in data["prompts"]] == prompts
+            return "settings" in data and str(data["settings"]) == settings
     except (OSError, ValueError, KeyError):
         return False
 
 
-def metric_name(prompt: str) -> str:
-    return "instances_" + re.sub(r"[^A-Za-z0-9_]+", "_", prompt).strip("_").lower()
+def metric_name(index: int, prompt: str) -> str:
+    # The index keeps "goal post" and "goal-post" apart.
+    return f"instances_{index}_" + re.sub(r"[^A-Za-z0-9_]+", "_", prompt).strip("_").lower()
 
 
 def main() -> None:
@@ -141,7 +144,18 @@ def main() -> None:
     images = find_images(dataset)
     if not images:
         sys.exit(f"No images in {dataset}. Put them in the task's dataset/ folder.")
-    todo = [name for name in images if args.overwrite or not is_done(out, name, args.prompts)]
+    # Everything that changes the result: a requeue skips only images made with these.
+    settings = json.dumps(
+        {
+            "model": args.model,
+            "prompts": args.prompts,
+            "threshold": args.threshold,
+            "mask_threshold": args.mask_threshold,
+            "dtype": args.dtype,
+        },
+        sort_keys=True,
+    )
+    todo = [name for name in images if args.overwrite or not is_done(out, name, settings)]
     print(f"[sam3] {len(images)} image(s) in {dataset}, {len(todo)} to segment", flush=True)
     print(f"[sam3] prompts: {', '.join(args.prompts)}", flush=True)
 
@@ -174,7 +188,7 @@ def main() -> None:
             names = todo[first : first + args.batch]
             batch = [(name, open_image(dataset / name)) for name in names]
             for seg in segment_batch(model, processor, batch, args.prompts, args, device, dtype):
-                save(out, seg)
+                save(out, seg, settings)
                 counts += np.bincount(seg.labels, minlength=len(args.prompts))
                 found = ", ".join(
                     f"{np.sum(seg.labels == i)} {p}" for i, p in enumerate(args.prompts)
@@ -187,7 +201,9 @@ def main() -> None:
             )
 
         metrics = {"images_segmented": done, "instances": int(counts.sum())}
-        metrics.update({metric_name(p): int(c) for p, c in zip(args.prompts, counts)})
+        metrics.update(
+            {metric_name(i, p): int(c) for i, (p, c) in enumerate(zip(args.prompts, counts))}
+        )
         mlflow.log_metrics(metrics)
         mlflow.log_artifact(str(out / INDEX))
         print(f"[sam3] done: {metrics}", flush=True)
