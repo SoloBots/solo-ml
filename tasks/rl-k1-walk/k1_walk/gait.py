@@ -28,7 +28,8 @@ if TYPE_CHECKING:
 GAIT_FREQUENCY = 1.5
 SWING_FRACTION = 0.2
 # Below this |v_xy| + |wz| the robot should stand: the clock stops and reads (0, 0).
-WALK_THRESHOLD = 0.1
+# Low, so that slow walking (see commands.py) still steps with the clock.
+WALK_THRESHOLD = 0.03
 LEFT_SWING_PHASE = 0.25
 RIGHT_SWING_PHASE = 0.75
 
@@ -62,10 +63,26 @@ class GaitClock(CommandTerm):
         super().compute(dt, env_ids)
         twist = self._env.command_manager.get_command(self.cfg.twist_command_name)
         assert twist is not None
+        if env_ids is None:
+            self._log_falls()
         self.walking = is_walking(twist)
         if env_ids is None:  # per-step update; on reset dt is 0 anyway
             step = torch.as_tensor(dt, device=self.device) * GAIT_FREQUENCY
             self.phase = torch.where(self.walking, torch.fmod(self.phase + step, 1.0), self.phase)
+
+    def _log_falls(self) -> None:
+        """Falls per second per robot, split by standing and walking, as MLflow metrics.
+
+        Runs after this step's terminations, while ``walking`` still holds the command
+        the robot was following when it fell.
+        """
+        fell = self._env.reset_terminated
+        per_s = 1.0 / self._env.step_dt
+        log = self._env.extras.setdefault("log", {})
+        for name, mask in (("standing", ~self.walking), ("walking", self.walking)):
+            count = mask.sum()
+            if count > 0:
+                log[f"Metrics/falls_per_s_{name}"] = (fell & mask).sum() / count * per_s
 
     def _resample_command(self, env_ids: torch.Tensor) -> None:
         # Only on reset (the resampling time is infinite): start each episode at a random phase.

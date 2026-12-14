@@ -35,3 +35,20 @@ def feet_too_close(
     offset_b = quat_apply_inverse(yaw_quat(asset.data.root_link_quat_w), offset_w)
     lateral = offset_b[:, 1]  # positive when the left foot is to the left of the right
     return torch.clamp(min_distance - lateral, min=0.0)
+
+
+def base_height_l2(
+    env: ManagerBasedRlEnv,
+    target_height: float,
+    asset_cfg: SceneEntityCfg,
+) -> torch.Tensor:
+    """Squared error of the trunk height above the lower foot sole (B-Human's ``base_height``).
+
+    Measured from the lower sole rather than from z = 0 so that it means the same on
+    rough terrain. Keeps the policy from crouching, which it otherwise does when told
+    to stand.
+    """
+    asset: Entity = env.scene[asset_cfg.name]
+    soles_z = asset.data.site_pos_w[:, asset_cfg.site_ids, 2]  # [B, 2]
+    height = asset.data.root_link_pos_w[:, 2] - soles_z.min(dim=1).values
+    return torch.square(height - target_height)
