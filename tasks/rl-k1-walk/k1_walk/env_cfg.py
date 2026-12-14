@@ -67,6 +67,11 @@ def _solo_changes(cfg: ManagerBasedRlEnvCfg, play: bool) -> ManagerBasedRlEnvCfg
         },
     )
 
+    # B-Human: a fixed cost for falling (their `terminate`, -100). booster_mjlab has
+    # none, and the first run's standing robots fell all the time (illegal_contact
+    # about 8 per step at the end). -200 * 0.02 s = -4, about a second of reward.
+    cfg.rewards["termination"] = RewardTermCfg(func=mdp.is_terminated, weight=-200.0)
+
     # B-Human: 10 % slow commands (|v| <= 0.2), so slow walking gets practised.
     assert cfg.commands is not None
     twist_cfg = cfg.commands["twist"]
