@@ -7,9 +7,9 @@ clipping of B-Human's IsaacGymRL K1.yaml (he says those numbers were wrong):
   motors could do more, but Booster's firmware caps the current. ``tau_est`` in
   low_state is the torque before that cap, so it can read far higher.
 * Above standstill the torque falls with speed along the motor's torque-speed
-  curve. The curve here is a quarter ellipse from the peak torque to 0 at the peak
-  speed. His version bends it through anchor points taken from Encos' (the motor
-  maker's) curves; set ``low_effort_limit`` and the anchor in MOTORS to use those.
+  curve: from ``low_effort_limit`` through an anchor point to 0 at
+  ``velocity_limit``. The curve values are his, fitted to Encos' (the motor
+  maker's) curves and clipped to Booster's limits.
 * The hip pitch gets 30 Nm instead of Booster's 40: with 50 Nm his policies put
   hip pitch motors into a short protect mode. Training at 30 Nm cost no quality.
 * The real ankle is a parallel linkage of two E4310 motors that the firmware maps
@@ -45,8 +45,6 @@ if TYPE_CHECKING:
 
 LOW_SPEED_RAMP = 0.002
 """Speed (rad/s) over which the torque falls linearly from effort_limit to low_effort_limit."""
-
-RPM = 2.0 * math.pi / 60.0
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -85,20 +83,39 @@ class Motor:
         )
 
 
-# Booster's K1 motor table (posted on Booster's Discord, ~2025): peak torque and peak
-# speed per joint. Armatures and PD gains are booster_mjlab's (Whirlwind).
-E4310 = Motor(effort_limit=30.0, velocity_limit=167 * RPM, armature=0.0282528, stiffness=80.0, damping=4.0)
+# B-Human's K1 motor values (their booster_mjlab k1_constants.py, December 2026): peak
+# torques from Booster's table, torque-speed curves fitted to Encos' curves. Armatures
+# are Whirlwind's booster_mjlab values.
+E4310 = Motor(
+    effort_limit=30.0, velocity_limit=8.88, low_effort_limit=30.0, anchor_velocity=5.8, anchor_effort=21.7,
+    armature=0.0282528, stiffness=80.0, damping=4.0,
+)  # fmt: skip
 """Hip yaw, and the base of each ankle motor."""
-E4315 = Motor(effort_limit=57.0, velocity_limit=123 * RPM, armature=0.0339552, stiffness=80.0, damping=4.0)
+E4315 = Motor(
+    effort_limit=57.0, velocity_limit=11.94, low_effort_limit=47.9, anchor_velocity=7.8, anchor_effort=39.7,
+    armature=0.0339552, stiffness=80.0, damping=4.0,
+)  # fmt: skip
 """Hip roll."""
-E6408 = Motor(effort_limit=40.0, velocity_limit=70 * RPM, armature=0.0478125, stiffness=80.0, damping=4.0)
-"""Hip pitch."""
-E6416 = Motor(effort_limit=96.0, velocity_limit=120 * RPM, armature=0.095625, stiffness=80.0, damping=4.0)
+E6408 = Motor(
+    effort_limit=40.0, velocity_limit=7.12, low_effort_limit=30.0, anchor_velocity=5.7, anchor_effort=29.8,
+    armature=0.0478125, stiffness=80.0, damping=4.0,
+)  # fmt: skip
+"""Hip pitch (Booster's peak is 40 Nm; training uses HIP_PITCH_TRAINING_LIMIT)."""
+E6416 = Motor(
+    effort_limit=96.0, velocity_limit=12.40, low_effort_limit=49.7, anchor_velocity=8.1, anchor_effort=45.0,
+    armature=0.095625, stiffness=80.0, damping=4.0,
+)  # fmt: skip
 """Knee."""
-R14 = Motor(effort_limit=14.0, velocity_limit=315 * RPM, armature=0.001, stiffness=10.0, damping=1.0)
+R14 = Motor(
+    effort_limit=14.0, velocity_limit=33.51, low_effort_limit=13.1, anchor_velocity=21.8, anchor_effort=8.4,
+    armature=0.001, stiffness=10.0, damping=1.0,
+)  # fmt: skip
 """Shoulders and elbows."""
-HT4438 = Motor(effort_limit=6.0, velocity_limit=75 * RPM, armature=0.001, stiffness=4.0, damping=0.25)
-"""Head."""
+HT4438 = Motor(
+    effort_limit=6.0, velocity_limit=7.85, low_effort_limit=5.6, anchor_velocity=5.1, anchor_effort=3.6,
+    armature=0.001, stiffness=10.0, damping=1.0,
+)  # fmt: skip
+"""Head (his gains 10/1; booster_mjlab's were 4/0.25)."""
 
 HIP_PITCH_TRAINING_LIMIT = 30.0
 ANKLE_PITCH_SCALE = 1.4

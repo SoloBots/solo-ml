@@ -89,9 +89,9 @@ hardware so far: read [robot/README.md](robot/README.md) first.
   * Booster's published peak torques (hip roll 57, hip yaw 30, knee 96, ankle
     motors 30, arms 14, head 6 Nm), with the hip pitch held at 30 Nm (Booster: 40)
     because higher torques put B-Human's hip pitch motors into a protect mode;
-  * above standstill the torque falls with speed to 0 at Booster's peak speed
-    (a quarter ellipse; his version bends it through points of the motor maker's
-    curves, which can go into `MOTORS` once we have them);
+  * above standstill the torque falls with speed along his torque-speed curves,
+    fitted to the motor maker's (Encos) curves and clipped to Booster's limits;
+    head gains 10/1 as in his setup;
   * the parallel-ankle trick from Booster's booster_train: in simulation every
     ankle pitch value (torque, speed, armature, damping) is ×1.4 and every ankle
     roll value ×0.4, stiffness unchanged. The real robot gets the unscaled gains
