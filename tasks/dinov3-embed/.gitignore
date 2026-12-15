@@ -1,0 +1,5 @@
+# Images to embed: uploaded by `solo ml run` ([files] include), never committed.
+dataset/*
+!dataset/.gitkeep
+# Results (from a local run or `solo ml pull`)
+embeddings/

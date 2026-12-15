@@ -1,0 +1,15 @@
+# DINOv3 image embeddings of the images in dataset/ (not in git).
+# Runs locally with `solo ml run --local dinov3-embed` (or `uv run python embed.py` in this
+# folder), or on the cluster with `solo ml run dinov3-embed` for big folders;
+# `solo ml pull` then brings embeddings/ back next to dataset/.
+description = "DINOv3 ViT-S/16 embeddings (L2-normalized, 384-d) of the images in dataset/"
+command = "python embed.py"
+
+[slurm]
+time = "01:00:00"
+mem = "16G"
+
+[files]
+# dataset/ is in .gitignore so images never end up in git; upload it anyway.
+include = ["dataset"]
+results = ["embeddings"]

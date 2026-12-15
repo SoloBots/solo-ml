@@ -1,0 +1,19 @@
+[project]
+name = "dinov3-embed"
+version = "0.1.0"
+description = "DINOv3 image embeddings of the images in dataset/"
+requires-python = ">=3.12,<3.14"
+dependencies = [
+    "transformers>=4.56",
+    "torch>=2.7",
+    "torchvision>=0.22",
+    "pillow>=11.0",
+    "numpy>=2.0",
+    "solo-ml-common",
+]
+
+[tool.uv]
+package = false
+
+[tool.uv.sources]
+solo-ml-common = { path = "../../packages/solo-ml-common", editable = true }
