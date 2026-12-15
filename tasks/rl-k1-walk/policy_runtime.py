@@ -78,7 +78,13 @@ class Policy:
         # PD gains of every joint, in joint_names order, as training used them.
         self.joint_stiffness = _floats(meta["joint_stiffness"]) if "joint_stiffness" in meta else None
         self.joint_damping = _floats(meta["joint_damping"]) if "joint_damping" in meta else None
-        for gains in (self.joint_stiffness, self.joint_damping):
+        # PD gains for the real robot. Training scales the ankles' damping (k1_walk/motors.py),
+        # the robot gets the unscaled values. Older policies have none: there the
+        # simulation's gains are the robot's.
+        robot_kp, robot_kd = meta.get("robot_joint_stiffness"), meta.get("robot_joint_damping")
+        self.robot_joint_stiffness = _floats(robot_kp) if robot_kp else self.joint_stiffness
+        self.robot_joint_damping = _floats(robot_kd) if robot_kd else self.joint_damping
+        for gains in (self.joint_stiffness, self.joint_damping, self.robot_joint_stiffness, self.robot_joint_damping):
             if gains is not None and len(gains) != n_joints:
                 sys.exit(f"{path}: {len(gains)} PD gains for {n_joints} joints")
         self.action_scale = _floats(meta["action_scale"])

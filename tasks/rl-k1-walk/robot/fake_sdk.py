@@ -93,6 +93,7 @@ class _Sim:
         by_joint = {int(model.actuator_trnid[i, 0]): i for i in range(model.nu)}
         self.act = np.array([by_joint[j.id] for j in joints])
         self.base_gain = model.actuator_gainprm[self.act, 0].copy()
+        model.actuator_ctrllimited[self.act] = 0  # ctrl carries torque too (see _set_pd)
         self.base_bias = model.actuator_biasprm[self.act, :3].copy()
         self.trunk = model.body("robot/Trunk").id
         self.gyro = model.sensor("robot/imu_ang_vel")
@@ -110,13 +111,18 @@ class _Sim:
         self.thread.start()
 
     def _set_pd(self, kp, kd, q, tau) -> None:
+        # The feedforward torque goes into the same actuator as the PD law, so the motor's
+        # torque-speed limit (play.K1.step) bounds the sum, as Booster's current cap would:
+        # force = gain * ctrl - kp * q_meas - kd * dq_meas with gain * ctrl = kp * q + tau.
         model, data = self.k1.model, self.k1.data
-        model.actuator_gainprm[self.act, 0] = kp
+        kp = np.broadcast_to(np.asarray(kp, dtype=float), self.act.shape)
+        tau = np.broadcast_to(np.asarray(tau, dtype=float), self.act.shape)
+        gain = np.where(kp > 0, kp, 1.0)
+        model.actuator_gainprm[self.act, 0] = gain
         model.actuator_biasprm[self.act, 0] = 0.0
         model.actuator_biasprm[self.act, 1] = -kp
         model.actuator_biasprm[self.act, 2] = -kd
-        data.ctrl[self.act] = q
-        data.qfrc_applied[self.dadr] = tau
+        data.ctrl[self.act] = (kp * q + tau) / gain
 
     def _apply(self) -> None:
         data = self.k1.data
@@ -172,7 +178,7 @@ class _Sim:
             if ahead > 0:
                 time.sleep(ahead)
             self._apply()
-            self.mujoco.mj_step(self.k1.model, self.k1.data)
+            self.k1.step()
             steps += 1
             if self.mode == RobotMode.kCustom:
                 self.min_height = min(self.min_height, float(self.k1.data.qpos[2]))

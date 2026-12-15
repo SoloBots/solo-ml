@@ -42,8 +42,7 @@ from k1_sdk import SDK_JOINTS, Commander, StateReader
 
 from policy_runtime import STEP_DT, Policy, Sensors, Walker, projected_gravity_from_rpy
 
-# K1 ankle motors (E4310) peak torque, the effort limit the training model has.
-ANKLE_TORQUE_LIMIT = 38.3
+ANKLE_TORQUE_LIMIT = 30.0  # Booster's peak torque for the ankle motors (E4310)
 
 
 class Command:
@@ -96,17 +95,18 @@ class Deployment:
         p = self.policy
         if set(p.joint_names) != set(SDK_JOINTS):
             sys.exit(f"policy joints {p.joint_names} do not match the K1's {SDK_JOINTS}")
-        if p.joint_stiffness is None or p.joint_damping is None:
+        if p.robot_joint_stiffness is None or p.robot_joint_damping is None:
             sys.exit("policy.onnx has no joint_stiffness/joint_damping metadata: the PD gains must match training")
         order = {name: i for i, name in enumerate(p.joint_names)}
         to_sdk = np.array([order[name] for name in SDK_JOINTS])
-        self.kp = p.joint_stiffness[to_sdk]
-        self.kd = p.joint_damping[to_sdk]
+        # The robot's gains: the ankles get the unscaled damping (k1_walk/motors.py).
+        self.kp = p.robot_joint_stiffness[to_sdk]
+        self.kd = p.robot_joint_damping[to_sdk]
         self.default_pose = p.default_joint_pos[to_sdk]
         sdk_index = {name: i for i, name in enumerate(SDK_JOINTS)}
         self.legs = np.array([sdk_index[name] for name in p.leg_names])
         self.walker = Walker(p)
-        print("PD gains (training) in SDK order:")
+        print("PD gains for the robot, in SDK order:")
         for name, kp, kd, q0 in zip(SDK_JOINTS, self.kp, self.kd, self.default_pose):
             print(f"  {name:22s} kp {kp:6.1f}  kd {kd:5.2f}  default {q0:+.3f}")
 
