@@ -81,6 +81,12 @@ can't handle, instead of walking badly. Policies from before the key are checked
 their terms and actions only. Bump the number whenever the observations or actions
 change in a way `policy_runtime.py` has to follow.
 
+The 3D simulator (solo-core `tools/sim3d`) runs the policy on the robot model that
+training simulates. `export_robot.py OUT_DIR` writes it without mjlab: `k1.xml`
+(actuators, gains, sensors, start pose; only the meshes that collide), `meshes/` and
+`robot.toml` (MuJoCo options, decimation, torque-speed curves). Commit them in
+solo-core's `models/rl-k1-walk/robot/` whenever the robot, motors or physics change.
+
 To use a policy in the simulator or on the robot, pin it in solo-core with
 `solo ml promote <run>`: it copies `policy.onnx` to `solo-core/models/rl-k1-walk/`
 together with a `provenance.toml` (run, job, solo-ml commit, sha256).
