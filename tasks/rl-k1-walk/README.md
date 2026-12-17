@@ -44,6 +44,17 @@ would. Joint order, default pose, PD gains, action scale and the observation
 layout come from the metadata in `policy.onnx`. It is a sim-to-sim check and the
 reference for running the policy in solo-core.
 
+`play_many.py` is a load test: six K1s (`--robots N`) in one scene, each with a
+new random command every few seconds. Every two seconds it prints the real-time
+factor, how fast physics plus policy alone could run (`max`), and the milliseconds
+per policy step for physics, the policy and the viewer. `max` below 1 means the CPU
+is too slow; a good `max` with low fps points at the graphics. `--ort-threads 1`
+limits ONNX Runtime to one thread, `--headless --seconds 20` skips drawing.
+
+```sh
+uv run python play_many.py path/to/policy.onnx
+```
+
 Note: for the viewer make sure the GPU is used. In wsl you can set this in the .bashrc:
 ```bash
 echo 'export GALLIUM_DRIVER=d3d12' >> ~/.bashrc && source ~/.bashrc
