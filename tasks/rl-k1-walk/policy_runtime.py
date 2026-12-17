@@ -21,6 +21,15 @@ from dataclasses import dataclass
 import numpy as np
 import onnxruntime as ort
 
+# What a policy.onnx must look like for this runtime: observation terms, actions, gait
+# clock. Training writes it into the ONNX metadata (k1_walk/runner.py). Change the
+# number whenever the observations or actions change in a way this file has to follow,
+# so an old runtime refuses a new policy instead of walking badly.
+POLICY_INTERFACE = "k1-walk/1"
+
+# The observation terms Walker.term can build.
+KNOWN_TERMS = {"base_ang_vel", "projected_gravity", "joint_pos", "joint_vel", "actions", "command", "gait"}
+
 # One policy step: MuJoCo timestep 0.005 s x decimation 4 in training (50 Hz).
 # play.py checks this against the training config.
 STEP_DT = 0.02
@@ -71,6 +80,14 @@ class Policy:
                 "that train.py writes, not a bare export. Policies trained before the B-Human "
                 "action layout (13 actions) need the play.py of their own commit."
             )
+        # Policies exported before the key existed (13-action layout) carry none and are
+        # checked by their observation terms and action count only.
+        self.interface = meta.get("policy_interface")
+        if self.interface is not None and self.interface != POLICY_INTERFACE:
+            sys.exit(
+                f"{path} needs policy interface {self.interface}, this policy_runtime.py speaks "
+                f"{POLICY_INTERFACE}. Use the policy_runtime.py of the commit that trained it."
+            )
         self.input_name = self.session.get_inputs()[0].name
         self.joint_names = _csv(meta["joint_names"])
         self.default_joint_pos = _floats(meta["default_joint_pos"])
@@ -104,6 +121,15 @@ class Policy:
         clips = meta.get("observation_terms_clip", ",".join(["-inf;inf"] * n))
         self.clips = [tuple(float(v) for v in clip.split(";")) for clip in clips.split(",")]
         self.obs_size = self.session.get_inputs()[0].shape[-1]
+        unknown = [term for term in self.terms if term not in KNOWN_TERMS]
+        if unknown:
+            sys.exit(f"{path} observes {', '.join(unknown)}, which policy_runtime.py cannot build")
+        n_actions = self.session.get_outputs()[0].shape[-1]
+        if isinstance(n_actions, int) and n_actions != len(self.leg_names) + 1:
+            sys.exit(
+                f"{path} has {n_actions} actions, policy_runtime.py expects {len(self.leg_names)} legs "
+                "+ step frequency. Use the play.py of the commit that trained it."
+            )
 
     def __call__(self, obs: np.ndarray) -> np.ndarray:
         out = self.session.run(None, {self.input_name: obs[None].astype(np.float32)})

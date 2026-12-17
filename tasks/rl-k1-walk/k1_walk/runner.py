@@ -9,6 +9,7 @@ from __future__ import annotations
 import onnx
 from mjlab.rl.exporter_utils import attach_metadata_to_onnx
 from mjlab.tasks.velocity.rl import VelocityOnPolicyRunner
+from policy_runtime import POLICY_INTERFACE
 
 from k1_walk.env_cfg import LEG_JOINTS
 from k1_walk.gait import FREQUENCY_LIMIT, GAIT_FREQUENCY, LEG_ACTION_LIMIT
@@ -29,6 +30,8 @@ class WalkRunner(VelocityOnPolicyRunner):
             attach_metadata_to_onnx(
                 str(onnx_path),
                 {
+                    # Which policy_runtime.py can run this policy (and the simulator / robot).
+                    "policy_interface": POLICY_INTERFACE,
                     # The 12 leg actions, in this order, then the step frequency.
                     "action_joint_names": list(LEG_JOINTS),
                     "leg_action_limit": LEG_ACTION_LIMIT,

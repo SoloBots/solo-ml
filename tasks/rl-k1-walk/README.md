@@ -72,6 +72,19 @@ Output, 13 numbers:
 
 Arms and head hold their default pose.
 
+### Policy interface version
+
+`policy.onnx` carries `policy_interface` (now `k1-walk/1`) in its metadata, set from
+`POLICY_INTERFACE` in `policy_runtime.py`. play.py, deploy.py and the simulator refuse a
+policy whose version they don't speak, or whose observation terms or action count they
+can't handle, instead of walking badly. Policies from before the key are checked by
+their terms and actions only. Bump the number whenever the observations or actions
+change in a way `policy_runtime.py` has to follow.
+
+To use a policy in the simulator or on the robot, pin it in solo-core with
+`solo ml promote <run>`: it copies `policy.onnx` to `solo-core/models/rl-k1-walk/`
+together with a `provenance.toml` (run, job, solo-ml commit, sha256).
+
 ## Run it on the real K1
 
 `robot/` has a sensor rate check and a deploy script for the physical robot through
