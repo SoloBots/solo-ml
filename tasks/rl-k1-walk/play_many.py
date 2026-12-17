@@ -31,7 +31,7 @@ import mujoco
 import numpy as np
 
 import k1_walk
-from play import K1, RANGES, Command, Controller
+from play import K1, RANGES, Command, Controller, plain_rendering
 from policy_runtime import Policy
 
 REPORT_EVERY = 2.0  # wall-clock seconds between timing lines
@@ -176,6 +176,7 @@ def run_viewer(team: Team) -> None:
         viewer.cam.lookat[:] = k1.data.qpos[:3] if k1.model.nq else 0.0
         viewer.cam.distance = 6.0
         viewer.cam.elevation = -30.0
+        plain_rendering(viewer)
         # Same real-time loop as play.py: several policy steps per frame when behind.
         start_wall, start_sim = time.perf_counter(), k1.data.time
         last_time = k1.data.time

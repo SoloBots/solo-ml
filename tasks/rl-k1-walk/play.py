@@ -250,6 +250,13 @@ def run_headless(k1: K1, ctrl: Controller, seconds: float) -> None:
     )
 
 
+def plain_rendering(viewer) -> None:
+    """Shadows, reflections and the skybox off: they cost the most drawing time and make
+    the camera lag (Q, R and Y in the viewer turn them back on)."""
+    for flag in (mujoco.mjtRndFlag.mjRND_SHADOW, mujoco.mjtRndFlag.mjRND_REFLECTION, mujoco.mjtRndFlag.mjRND_SKYBOX):
+        viewer.user_scn.flags[flag] = 0
+
+
 def run_viewer(k1: K1, ctrl: Controller) -> None:
     import mujoco.viewer
 
@@ -259,6 +266,7 @@ def run_viewer(k1: K1, ctrl: Controller) -> None:
         viewer.cam.type = mujoco.mjtCamera.mjCAMERA_TRACKING
         viewer.cam.trackbodyid = ctrl.trunk
         viewer.cam.distance = 2.5
+        plain_rendering(viewer)
         # Keep simulated time in step with the wall clock. If drawing a frame takes
         # longer than a policy step (software OpenGL, e.g. under WSL), run several
         # policy steps per frame instead of slowing the robot down.
