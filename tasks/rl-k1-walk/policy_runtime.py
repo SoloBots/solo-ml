@@ -63,8 +63,13 @@ def _floats(text: str) -> np.ndarray:
 class Policy:
     """The ONNX policy plus what its metadata says about how to feed and read it."""
 
-    def __init__(self, path: str) -> None:
-        self.session = ort.InferenceSession(path, providers=["CPUExecutionProvider"])
+    def __init__(self, path: str, threads: int | None = None) -> None:
+        # threads: onnxruntime's intra-op threads (None = its default, one per core).
+        # A batch of one is tiny, so 1 is usually fastest when other processes need CPU.
+        options = ort.SessionOptions()
+        if threads is not None:
+            options.intra_op_num_threads = threads
+        self.session = ort.InferenceSession(path, options, providers=["CPUExecutionProvider"])
         meta = self.session.get_modelmeta().custom_metadata_map
         missing = {
             "joint_names",

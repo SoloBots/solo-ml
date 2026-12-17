@@ -97,14 +97,27 @@ class Command:
 
 
 class K1:
-    """The K1 scene from the training config, compiled for plain MuJoCo."""
+    """The K1 scene from the training config, compiled for plain MuJoCo.
 
-    def __init__(self, task: str) -> None:
+    With more than one robot (play_many.py) the extra ones are copies of the training
+    robot named robot1, robot2, ..., placed at ``positions`` (x, y).
+    """
+
+    def __init__(self, task: str, positions: list[tuple[float, float]] | None = None) -> None:
+        import copy
+        import dataclasses
+
         from mjlab.scene import Scene
         from mjlab.tasks.registry import load_env_cfg
 
         cfg = load_env_cfg(task, play=True)
         cfg.scene.num_envs = 1
+        robot_cfg = cfg.scene.entities["robot"]
+        height = robot_cfg.init_state.pos[2]
+        for i, (x, y) in enumerate(positions or []):
+            robot = robot_cfg if i == 0 else copy.deepcopy(robot_cfg)
+            robot.init_state = dataclasses.replace(robot.init_state, pos=(x, y, height))
+            cfg.scene.entities["robot" if i == 0 else f"robot{i}"] = robot
         scene = Scene(cfg.scene, "cpu")
         self.model = scene.compile()
         cfg.sim.mujoco.apply(self.model)
@@ -150,8 +163,8 @@ class K1:
     def joint_name(self, joint) -> str:
         return joint.name.split("/")[-1]
 
-    def joint(self, name: str):
-        for candidate in (f"robot/{name}", name):
+    def joint(self, name: str, prefix: str = "robot"):
+        for candidate in (f"{prefix}/{name}", name):
             try:
                 return self.model.joint(candidate)
             except KeyError:
@@ -166,11 +179,11 @@ class Controller:
     real robot (robot/deploy.py) uses as well.
     """
 
-    def __init__(self, k1: K1, policy: Policy, command: Command) -> None:
+    def __init__(self, k1: K1, policy: Policy, command: Command, prefix: str = "robot") -> None:
         self.k1, self.policy, self.command = k1, policy, command
         model = k1.model
         by_joint = {int(model.actuator_trnid[i, 0]): i for i in range(model.nu)}
-        legs = [k1.joint(name) for name in policy.leg_names]
+        legs = [k1.joint(name, prefix) for name in policy.leg_names]
         self.qpos_adr = np.array([j.qposadr[0] for j in legs])
         self.qvel_adr = np.array([j.dofadr[0] for j in legs])
         self.leg_actuators = np.array([by_joint[j.id] for j in legs])
@@ -178,11 +191,11 @@ class Controller:
         self._check_runtime_constants(leg_limits)
         self.walker = Walker(policy, leg_limits, k1.model.opt.timestep * k1.decimation)
         # Everything else (arms, head) holds its default pose.
-        held = [k1.joint(name) for name in policy.held_names]
+        held = [k1.joint(name, prefix) for name in policy.held_names]
         self.held_actuators = np.array([by_joint[j.id] for j in held])
         self.held_targets = policy.held_default
-        self.trunk = model.body("robot/Trunk").id
-        self.gyro = model.sensor("robot/imu_ang_vel")
+        self.trunk = model.body(f"{prefix}/Trunk").id
+        self.gyro = model.sensor(f"{prefix}/imu_ang_vel")
         self.reset()
 
     def _check_runtime_constants(self, leg_limits: np.ndarray) -> None:
@@ -208,10 +221,14 @@ class Controller:
             leg_vel=data.qvel[self.qvel_adr].copy(),
         )
 
-    def step(self) -> None:
+    def act(self) -> None:
+        """One policy step: read the sensors, run the policy, set the joint targets."""
         targets = self.walker.step(self.sensors(), self.command.get())
         self.k1.data.ctrl[self.leg_actuators] = targets
         self.k1.data.ctrl[self.held_actuators] = self.held_targets
+
+    def step(self) -> None:
+        self.act()
         for _ in range(self.k1.decimation):
             self.k1.step()
 
