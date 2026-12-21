@@ -8,6 +8,7 @@ Repo contains everything needed to train vision, audio and RL models running on 
 solo-ml.toml              defaults for every task (Slurm partition, template, excludes)
 slurm/job.sbatch          shared sbatch template, rendered by `solo ml run`
 packages/solo-ml-common/  shared helpers: MLflow setup, RSL-RL -> MLflow log writer
+packages/k1-tasks/        Booster K1 get-up and kick environments (mjlab)
 tasks/<name>/             one folder per task: task.toml, pyproject.toml, uv.lock, code
 tests/                    experiments
 ```
@@ -17,6 +18,9 @@ Tasks in `tasks/`:
 | Task                   | What it does                                               |
 | ---------------------- | ---------------------------------------------------------- |
 | `rl-k1-walk`           | Booster K1 walking from velocity commands (mjlab PPO), see its [README](tasks/rl-k1-walk/README.md) |
+| `rl-k1-getup-front`    | Booster K1 getting up from its front (mjlab PPO, B-Human keyframes), see [k1-tasks](packages/k1-tasks/README.md) |
+| `rl-k1-getup-back`     | Booster K1 getting up from its back (mjlab PPO, B-Human keyframes), see [k1-tasks](packages/k1-tasks/README.md) |
+| `rl-k1-kick`           | Booster K1 walking to a ball and kicking it (mjlab PPO, B-Human stages), see [k1-tasks](packages/k1-tasks/README.md) |
 | `sam3-segment`         | SAM 3 segmentation of your own images by text prompt, see its [README](tasks/sam3-segment/README.md) |
 
 The dummies are for testing the workflow, small and fast:

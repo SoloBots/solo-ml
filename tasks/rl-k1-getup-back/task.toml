@@ -1,0 +1,14 @@
+# Trains the Booster K1 to get up from lying on its back, following B-Human's keyframes.
+# A requeued job resumes from its newest checkpoint (saved every 100 iterations).
+# Fine-tune afterwards with --init-from <model_n.pt> --desired-kl 0.003 --num-envs 4096 (README).
+description = "Booster K1 get-up from lying on its back (mjlab PPO, B-Human keyframe reference)"
+command = "python train.py --iterations 10000 --num-envs 1024"
+
+[slurm]
+time = "12:00:00"
+cpus = 8
+mem = "32G"
+
+[env]
+# Training renders nothing. Use "egl" when recording videos on a GPU node.
+MUJOCO_GL = "disable"
