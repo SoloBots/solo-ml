@@ -419,6 +419,7 @@ class KickState(WalkState):
         rel = rotate_2d(ball_xy - origin[:, :2], -yaw)
         self.ball_rel[env_ids] = rel
         self.last_ball_rel[env_ids] = rel
+        self.ball_vel_rel[env_ids] = rotate_2d(self.ball_vel_w[env_ids, :2], -yaw)
         self.filtered_ball_pos[env_ids] = rotate_2d(rel, -self.direction_angle_current[env_ids])
 
 

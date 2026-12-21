@@ -118,7 +118,8 @@ def train(
             runner.load(str(checkpoint))
         elif init_from is not None:
             print(f"[solo-ml] starting from {init_from}")
-            runner.load(str(init_from))
+            # map_location: a CUDA checkpoint also starts a CPU run.
+            runner.load(str(init_from), map_location=device)
             runner.current_learning_iteration = 0
         remaining = iterations - runner.current_learning_iteration
         if remaining > 0:

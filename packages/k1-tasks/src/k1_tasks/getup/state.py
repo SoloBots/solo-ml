@@ -125,16 +125,18 @@ class GetUpState:
         self.execution_time[env_ids] = (
             self.motion.end_time[side, keyframe] - self.motion.time[side, keyframe]
         ).clamp(min=0.0)
-        self._resample_speed(env_ids)
+        # Reset events run before mjlab clears episode_length_buf: count from 0.
+        self._resample_speed(env_ids, from_start=True)
         self.target[env_ids] = self._reference()[env_ids]
 
-    def _resample_speed(self, env_ids: torch.Tensor) -> None:
+    def _resample_speed(self, env_ids: torch.Tensor, from_start: bool = False) -> None:
         lo, hi = SPEED_RANGE
         self.speed[env_ids] = lo + (hi - lo) * torch.rand(len(env_ids), device=self.env.device)
         steps = torch.randint(
             int(SPEED_RESAMPLE_S[0] / self.dt), int(SPEED_RESAMPLE_S[1] / self.dt), (len(env_ids),), device=self.env.device
         )
-        self.speed_resample_step[env_ids] = self.env.episode_length_buf[env_ids] + steps
+        origin = 0 if from_start else self.env.episode_length_buf[env_ids]
+        self.speed_resample_step[env_ids] = origin + steps
 
     def _advance(self) -> None:
         """B-Human's _update_keyframe_indizes and _get_current_ref_pos."""

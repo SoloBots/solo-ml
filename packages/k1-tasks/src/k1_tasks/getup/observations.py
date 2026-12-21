@@ -35,4 +35,5 @@ def reference(env: ManagerBasedRlEnv) -> torch.Tensor:
 def base_height(env: ManagerBasedRlEnv) -> torch.Tensor:
     if not _ready(env):
         return torch.zeros(env.num_envs, 1, device=env.device)
-    return getup_state(env).base_height.unsqueeze(-1)
+    # Read the robot, not the state's cache, which is stale right after a reset.
+    return env.scene["robot"].data.root_link_pos_w[:, 2:3]

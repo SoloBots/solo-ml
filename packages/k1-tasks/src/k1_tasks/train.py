@@ -16,7 +16,8 @@ import k1_tasks
 
 def main(*, task: str, mjlab_task: str, num_envs: int, iterations: int, description: str) -> None:
     parser = argparse.ArgumentParser(description=description)
-    parser.add_argument("--mjlab-task", default=mjlab_task, choices=sorted(k1_tasks.TASKS))
+    family = [t for t, kind in k1_tasks.TASKS.items() if kind == k1_tasks.TASKS[mjlab_task]]
+    parser.add_argument("--mjlab-task", default=mjlab_task, choices=sorted(family))
     parser.add_argument("--iterations", type=int, default=iterations)
     parser.add_argument("--num-envs", type=int, default=num_envs)
     parser.add_argument("--save-interval", type=int, default=100)

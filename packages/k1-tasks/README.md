@@ -40,8 +40,13 @@ B-Human trains in two passes. The task.toml runs the first (1024 robots, 10k
 iterations). Fine-tune from its last checkpoint with:
 
 ```sh
-python train.py --init-from logs/<run>/model_9999.pt --num-envs 4096 --desired-kl 0.003
+python train.py --init-from <first run>/logs/<run id>/model_9999.pt --num-envs 4096 --desired-kl 0.003
 ```
+
+Each pass needs its own run folder. `solo ml run` gives every run one, but locally
+the logs go to `logs/$SOLO_RUN_ID` (default `logs/local`), and a checkpoint already
+there wins over `--init-from` (that is how a requeued job resumes). So set a new
+`SOLO_RUN_ID` for every pass or stage, and keep it when continuing the same one.
 
 ## Kick
 
@@ -55,7 +60,7 @@ checkpoint. Their README's list is renumbered 1-7 here (it has two stage 3s):
 
 ```sh
 python train.py                                     # stage 1
-python train.py --stage 2 --init-from <stage 1 model_n.pt>
+python train.py --stage 2 --init-from <stage 1 run>/logs/<run id>/model_19999.pt
 ...                                                 # up to --stage 7
 ```
 
