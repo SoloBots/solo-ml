@@ -13,6 +13,7 @@ Apache-2.0), the RoboCup champions' setup:
 * Commands: B-Human's ranges, 10 % standing, 10 % slow (commands.py).
 * Rewards: all of B-Human's terms with their weights (rewards.py).
 * Episodes end 0.1 s after the trunk drops below 0.2 m, or after 30 s (state.py).
+* Terrain: flat, or flat first and then B-Human's rough terrain (terrain.py).
 
 No AMP, no motion data, no style reward.
 """
@@ -29,6 +30,7 @@ from booster_mjlab.tasks.velocity.config.k1.env_cfgs import (
 )
 from mjlab.envs import ManagerBasedRlEnvCfg
 from mjlab.envs.mdp.terminations import time_out
+from mjlab.managers.curriculum_manager import CurriculumTermCfg
 from mjlab.managers.event_manager import EventTermCfg
 from mjlab.managers.observation_manager import ObservationGroupCfg, ObservationTermCfg
 from mjlab.managers.reward_manager import RewardTermCfg
@@ -41,6 +43,7 @@ from k1_walk import motors, rewards
 from k1_walk.commands import WalkCommandCfg
 from k1_walk.gait import GaitActionCfg, HoldPoseActionCfg, LegActionCfg, clipped_actions, gait_clock
 from k1_walk.state import WalkState, base_height
+from k1_walk.terrain import FlatThenRough, rough_terrain, stay_on_patch
 
 LEG_JOINTS = tuple(
     f"{side}_{joint}"
@@ -253,9 +256,6 @@ def _bhuman(cfg: ManagerBasedRlEnvCfg, play: bool) -> ManagerBasedRlEnvCfg:
 
     # booster_mjlab's curricula need its own command class. B-Human has none.
     cfg.curriculum = {}
-    terrain = cfg.scene.terrain
-    if terrain is not None and terrain.terrain_generator is not None:
-        terrain.terrain_generator.curriculum = False
     return cfg
 
 
@@ -265,5 +265,16 @@ def k1_walk_flat_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
 
 
 def k1_walk_rough_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
-    """Up to 10 cm of bumps and slopes, for a sturdier walk (slower to train)."""
-    return _bhuman(booster_k1_rough_env_cfg(play=play), play)
+    """B-Human's rough terrain in levels, after a first stage on flat ground (terrain.py).
+
+    train.py sets how long the flat stage lasts; without it, robots start on rough ground.
+    """
+    cfg = _bhuman(booster_k1_rough_env_cfg(play=play), play)
+    terrain = cfg.scene.terrain
+    assert terrain is not None
+    terrain.terrain_generator = rough_terrain(play)
+    if not play:
+        terrain.max_init_terrain_level = 0
+        cfg.curriculum = {"terrain": CurriculumTermCfg(func=FlatThenRough, params={"flat_steps": 0})}
+        cfg.events["stay_on_patch"] = EventTermCfg(mode="step", func=stay_on_patch)
+    return cfg

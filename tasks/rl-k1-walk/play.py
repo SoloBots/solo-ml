@@ -10,6 +10,7 @@ and head hold their default pose.
     uv run python play.py path/to/policy.onnx              # viewer, steer with the keyboard
     uv run python play.py policy.onnx --cmd 0.5 0 0        # start walking forward at 0.5 m/s
     uv run python play.py policy.onnx --headless --cmd 0.5 0 0 --seconds 10
+    uv run python play.py policy.onnx --mjlab-task Solo-K1-Walk-Rough --cmd 0.5 0 0   # rough terrain
 
 Keys in the viewer (the terminal works too: type ``vx vy wz`` and Enter):
 
@@ -121,6 +122,11 @@ class K1:
         scene = Scene(cfg.scene, "cpu")
         self.model = scene.compile()
         cfg.sim.mujoco.apply(self.model)
+        # On rough terrain, start above the highest bump instead of inside it.
+        if scene.terrain is not None and scene.terrain.terrain_origins is not None:
+            lift = float(scene.terrain.terrain_origins[..., 2].max())
+            for joint in np.flatnonzero(self.model.jnt_type == mujoco.mjtJoint.mjJNT_FREE):
+                self.model.key_qpos[:, self.model.jnt_qposadr[joint] + 2] += lift
         self.decimation = cfg.decimation
         self.data = mujoco.MjData(self.model)
         self._bind_torque_curves(cfg.scene.entities["robot"])

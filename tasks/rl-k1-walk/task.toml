@@ -1,11 +1,12 @@
 # Velocity-command walking for the Booster K1: mjlab (MuJoCo 4 / MuJoCo Warp) + PPO.
 # A requeued job resumes from its newest checkpoint, so preemption only costs the
 # iterations since the last save (every 250).
-description = "Booster K1 walking policy from velocity commands (mjlab PPO, flat ground)"
-command = "python train.py --iterations 10000 --num-envs 4096"
+# The first 5000 iterations are on flat ground, the rest on rough ground (README).
+description = "Booster K1 walking policy from velocity commands (mjlab PPO, flat then rough ground)"
+command = "python train.py --iterations 10000 --flat-iterations 5000 --num-envs 4096"
 
 [slurm]
-time = "12:00:00"
+time = "24:00:00"
 cpus = 8
 mem = "32G"
 
