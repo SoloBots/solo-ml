@@ -10,7 +10,7 @@ training recipe and the differences from B-Human.
 solo ml run rl-k1-getup-front                         # on the cluster
 uv run python train.py --iterations 3 --num-envs 16   # quick local check
 uv run python train.py --help                # all options
-uv run python play.py Solo-K1-GetUp-Front --checkpoint-file logs/<run>/model_n.pt
+uv run python play.py path/to/policy.onnx   # or model_n.pt; none: newest logs/*/policy.onnx
 ```
 
 The exported `policy.onnx` carries its interface in its metadata
