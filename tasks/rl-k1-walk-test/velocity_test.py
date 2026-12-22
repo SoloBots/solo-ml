@@ -40,7 +40,7 @@ COMMANDS: dict[str, list[tuple[float, float, float]] | None] = {
     "sideways": [(0.0, 0.5, 0.0), (0.0, -0.5, 0.0)],
     "turn": [(0.0, 0.0, 1.0), (0.0, 0.0, -1.0)],
     "mixed": [(0.5, 0.3, 0.5), (1.0, -0.3, -0.5)],
-    "changes": None,  # a new random command every CHANGE_S
+    "changes": None,  # random commands, a new one every CHANGE_S; the last one also gets the rest
 }
 EPISODE_S = 10.0
 CHANGE_S = 3.0
@@ -146,6 +146,8 @@ def test_policy(path: str, terrain: str, seeds: list[int]) -> list[dict]:
             for number, command in enumerate(fixed or [None]):
                 rng = np.random.default_rng([seed, kind, number])
                 if command is None:
+                    # Only whole parts: in a shorter one at the end, nothing would be left to
+                    # compare after SETTLE_S.
                     parts = rng.uniform(CHANGE_LOW, CHANGE_HIGH, (steps // change, 3))
                     commands = parts[np.minimum(np.arange(steps) // change, len(parts) - 1)]
                 else:

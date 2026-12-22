@@ -19,12 +19,19 @@ from k1_walk.motors import robot_gains
 
 
 class WalkRunner(VelocityOnPolicyRunner):
+    _exported = False
     _registered = -1
 
+    def export_policy_to_onnx(self, path: str, filename: str = "policy.onnx", verbose: bool = False) -> None:
+        super().export_policy_to_onnx(path, filename, verbose)
+        self._exported = True
+
     def save(self, path: str, infos=None) -> None:
+        self._exported = False
         super().save(path, infos)
         _, _, onnx_path = self._get_export_paths(path)
-        if onnx_path.exists():
+        # mjlab only prints a failed export. The file is then still the previous checkpoint's.
+        if self._exported:
             meta = {e.key: e.value for e in onnx.load(str(onnx_path), load_external_data=False).metadata_props}
             robot_kp, robot_kd = robot_gains(
                 meta["joint_names"].split(","),

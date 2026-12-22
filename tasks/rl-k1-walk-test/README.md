@@ -14,6 +14,10 @@ uv run python run_test.py --policy path/to/policy.onnx    # one file, in this fo
 It runs on the CPU, so the job asks for no GPU. A local run needs `MLFLOW_TRACKING_URI`
 (and the login), for example from `[local.env]` in solo's config.toml.
 
+Without `--run`, trainings started directly with `python train.py` are skipped, as in
+`solo ml promote`. Give their MLflow run id to test them. While a training is still running,
+the test covers the checkpoints saved so far, and the result says so.
+
 ## What happens
 
 1. Training registers each checkpoint it saves (every 250 iterations) as a model in
@@ -38,10 +42,11 @@ It runs on the CPU, so the job asks for no GPU. A local run needs `MLFLOW_TRACKI
 
 | Metric | |
 | --- | --- |
-| `score` | 0 to 100, higher is better. 100: always exactly the commanded velocity |
-| `fall_rate` | share of the episodes with a fall |
-| `error_speed`, `error_x`, `error_y` | mean difference from the commanded speed, m/s |
-| `error_turn` | mean difference from the commanded turn rate, rad/s |
+| `score` | 0 to 100, higher is better. 100: exactly the commanded velocity whenever it is compared (from 1.5 s after each new command) |
+| `fall_rate` | share of the episodes with a fall, averaged over the kinds of command and grounds, which all count the same |
+| `error_speed` | mean size of the velocity error, forward and sideways together, m/s |
+| `error_x`, `error_y` | mean absolute error of the forward and the sideways velocity, m/s |
+| `error_turn` | mean absolute error of the turn rate, rad/s |
 | `flat/...`, `rough/...` | the same for one kind of ground, plus `score_<kind of command>` |
 | `retest/...` | the same from the second round |
 

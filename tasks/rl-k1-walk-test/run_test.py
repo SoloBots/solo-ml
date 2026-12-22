@@ -8,7 +8,7 @@ The scores are logged in this test's own MLflow run, over the training iteration
 is linked to its checkpoint, so the "Models" tab of the experiment rl-k1-walk can sort the
 checkpoints of all runs by them.
 
-    python run_test.py                              # the newest run that has checkpoints
+    python run_test.py                              # the newest run started with solo that has checkpoints
     python run_test.py --run 20261222-1512          # a run: solo's run id (or its start) or MLflow's
     python run_test.py --policy path/to/policy.onnx # one file, nothing from MLflow
 """
@@ -28,7 +28,7 @@ from pathlib import Path
 import mlflow
 import numpy as np
 from mlflow import MlflowClient
-from mlflow.entities import Run
+from mlflow.entities import Run, RunTag
 
 from solo_ml_common import archive, models, start_run
 
@@ -47,20 +47,26 @@ def find_run(name: str | None) -> Run:
     experiment = client.get_experiment_by_name(WALK_TASK)
     if experiment is None:
         sys.exit(f"{mlflow.get_tracking_uri()} has no experiment {WALK_TASK}, so there is nothing to test")
-    newest_first = {"order_by": ["attributes.start_time DESC"], "max_results": 50}
+    search = {"experiment_ids": [experiment.experiment_id], "order_by": ["attributes.start_time DESC"]}
     if name:
         name = name.removeprefix(f"{WALK_TASK}/")
         if not re.fullmatch(r"[\w.-]+", name):
             sys.exit(f"{name!r} is not a run id")
-        runs = client.search_runs([experiment.experiment_id], f"tags.`solo.run_id` LIKE '{name}%'", **newest_first)
+        runs = client.search_runs(filter_string=f"tags.`solo.run_id` LIKE '{name}%'", max_results=50, **search)
         if len(runs) != 1:
             found = ", ".join(run.data.tags["solo.run_id"] for run in runs) or "none"
             sys.exit(f"--run {name} must name one run of {WALK_TASK}, found: {found}")
         return runs[0]
-    for run in client.search_runs([experiment.experiment_id], "tags.`solo.run_id` != 'local'", **newest_first):
-        if models.checkpoints(run) or client.list_artifacts(run.info.run_id, "checkpoints"):
-            return run
-    sys.exit(f"no run of {WALK_TASK} has checkpoints in MLflow")
+    # Like `solo ml promote`, this leaves out trainings started without solo ("local").
+    token = None
+    while True:
+        page = client.search_runs(filter_string="tags.`solo.run_id` != 'local'", page_token=token, **search)
+        for run in page:
+            if models.checkpoints(run) or client.list_artifacts(run.info.run_id, "checkpoints"):
+                return run
+        token = page.token
+        if not token:
+            sys.exit(f"no run of {WALK_TASK} started with solo has checkpoints in MLflow (--run can name any run)")
 
 
 def fetch_policies(run: Run, folder: Path) -> tuple[dict[int, str], dict[int, str]]:
@@ -154,7 +160,7 @@ def write_csv(path: Path, rounds: dict[str, dict[int, list[dict]]]) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     what = parser.add_mutually_exclusive_group()
-    what.add_argument("--run", help="training run to test (default: the newest one with checkpoints)")
+    what.add_argument("--run", help="training run to test (default: the newest one started with solo)")
     what.add_argument("--policy", type=Path, help="test this policy.onnx instead of a run")
     parser.add_argument("--seeds", type=int, default=3, help="episodes per command, ground and checkpoint")
     parser.add_argument("--retest", type=int, default=3, help="how many of the best to test again (0: none)")
@@ -201,13 +207,15 @@ def main() -> None:
         archive.upload(run.info.run_id, table, "results")
         if trained is not None:
             best, verdict = compare_with_latest(rounds.get("retest", rounds["test"]))
+            if trained.info.status == "RUNNING":
+                verdict += "; the training was still running, so later checkpoints are not included"
             print(f"[test] {verdict}")
             client = MlflowClient()
             result = {"solo.best_iteration": str(best), "solo.best_iteration_reason": verdict}
-            for key, value in result.items():
-                client.set_tag(run.info.run_id, key, value)
-                client.set_tag(trained.info.run_id, key, value)
-            client.set_tag(trained.info.run_id, "solo.tested_by", run.info.run_id)
+            tags = [RunTag(key, value) for key, value in result.items()]
+            client.log_batch(run.info.run_id, tags=tags)
+            # In one call, so that the result and the test it came from always belong together.
+            client.log_batch(trained.info.run_id, tags=[*tags, RunTag("solo.tested_by", run.info.run_id)])
 
 
 if __name__ == "__main__":
