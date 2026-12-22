@@ -93,6 +93,9 @@ def start_run(default_task: str, params: dict[str, Any] | None = None) -> Iterat
         print(f"[solo-ml] MLFLOW_TRACKING_URI is not set, logging to {local}")
         os.environ.setdefault("MLFLOW_ALLOW_FILE_STORE", "true")
         mlflow.set_tracking_uri(local.as_uri())
+    # CPU, memory, disk, network and GPU use under system/, sampled every 10 s in a thread.
+    # GPUs are left out where there is no NVIDIA driver.
+    os.environ.setdefault("MLFLOW_ENABLE_SYSTEM_METRICS_LOGGING", "true")
     mlflow.set_experiment(os.environ.get("MLFLOW_EXPERIMENT_NAME", info["task"]))
 
     tags = {f"solo.{key}": value for key, value in info.items() if value}

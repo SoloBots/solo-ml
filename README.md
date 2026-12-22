@@ -71,6 +71,19 @@ Each MLflow run is named after the solo run id and tagged with `solo.task`,
 `solo.run_id`, `solo.git_sha` and `solo.slurm_job_id`; the experiment is the
 task name.
 
+### System metrics
+
+Every run logs CPU, memory, disk, network and GPU use every 10 seconds, shown in the
+run's "System metrics" tab (`system/...`). MLflow collects them with `psutil` and, for
+NVIDIA GPUs, `nvidia-ml-py`, both installed through `solo-ml-common`. A run shorter
+than 10 seconds has none.
+
+CPU, memory, disk and network are those of the whole node, so other jobs on it count
+too. GPU metrics cover every GPU the job can see.
+
+Change the interval with `MLFLOW_SYSTEM_METRICS_SAMPLING_INTERVAL` (seconds) in the
+task's `[env]` table, or turn them off with `MLFLOW_ENABLE_SYSTEM_METRICS_LOGGING = "false"`.
+
 ### Deleting run folders
 
 When a job ends (finished, failed or cancelled), it saves everything in its run
