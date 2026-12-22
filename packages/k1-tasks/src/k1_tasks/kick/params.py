@@ -2,7 +2,10 @@
 
 B-Human trains the kick in about six stages, changing these values between them
 (see the "Training kick" section of their README, summarized in the task README).
-Stage 1 is the default here; ``--stage N`` in train.py applies the later ones.
+Here they are stages 1-7, after a stage 0 that only walks (B-Human starts the kick
+from such a walk, ``K1_walk_start_for_kick.pth``). By default one run goes through
+all of them on an iteration schedule (stages.py); ``--stage N`` in train.py trains
+one stage instead.
 """
 
 from __future__ import annotations
@@ -49,6 +52,10 @@ class KickParams:
     disable_sole_yaw_direction_penalty: bool = False
     disable_deviation_flag: bool = True
     disable_extra_deviation_flag: bool = True
+    # Stage 0: walk from velocity commands, given in the ball's observation slots.
+    walk_only: bool = False
+    # PPO's KL target (B-Human: 0.003 from their stage 5, our 6); None keeps rl_cfg's.
+    desired_kl: float | None = None
     # Ball position noise for the policy (noise.ball_pos_noise_*): standard deviation
     # from the first value near the robot to the second at 10 m.
     ball_pos_noise_x: tuple[float, float] = (0.03, 2.0)
@@ -68,11 +75,13 @@ STAGE_1_REWARDS = {
 }
 
 # B-Human's README, "Training kick": what changes in each stage (cumulative). Their
-# list numbers two stages "3"; here they are 3 and 4, so their 4-6 are 5-7. PPO
-# changes (entropy, learning rate, KL) are train.py options. Their last stage also
+# list numbers two stages "3"; here they are 3 and 4, so their 4-6 are 5-7. Of their
+# PPO changes, the KL target is here (desired_kl); the learning-rate floor of 1e-5 is
+# RSL-RL's default, and their entropy bounds are not ported. Their last stage also
 # raises probabilities of features not ported here (random ball resets and pushes,
 # heavy balls); those are left out.
 STAGES: dict[int, tuple[dict, dict]] = {
+    0: ({"walk_only": True}, {}),  # walking only, see stage_reward_weights
     1: ({}, {}),
     2: (
         {
@@ -92,8 +101,8 @@ STAGES: dict[int, tuple[dict, dict]] = {
     ),
     5: ({"kick_direction_sigma_range": 0.75, "kick_direction_sigma_just_hit": 0.5}, {}),
     6: (
-        {"kick_direction_sigma_range": 0.25},
-        {"ball_sole_yaw": 0.0},
+        {"kick_direction_sigma_range": 0.25, "desired_kl": 0.003},
+        {"ball_sole_yaw": 0.0, "ball_walk_speed": 1.0},
     ),
     7: (
         {"kick_pose_increase_value": 0.2, "ball_distance_offset": 0.7, "ball_rotation_offset": 0.2},
@@ -102,12 +111,21 @@ STAGES: dict[int, tuple[dict, dict]] = {
 }
 
 
+# Stage 0's walking rewards: the walk's velocity tracking (k1_walk REWARD_WEIGHTS).
+# Their weight is 0 in the kick stages, and the ball terms' is 0 in stage 0.
+TRACKING_REWARDS = {"tracking_lin_vel_x": 0.75, "tracking_lin_vel_y": 0.75, "tracking_ang_vel": 0.375}
+BALL_REWARDS = (*(name for name in STAGE_1_REWARDS if name != "feet_swing"), "ball_sole_yaw")
+
+
 def apply_stage(stage: int) -> dict[str, float]:
-    """Sets KICK to ``stage``'s values and returns the reward weights that change."""
+    """Sets KICK to ``stage``'s values and returns the reward weights that change from stage 1's."""
     if stage not in STAGES:
         raise ValueError(f"stage must be one of {sorted(STAGES)}")
     params: dict = {}
     weights: dict = {}
+    if stage == 0:
+        params = dict(STAGES[0][0])
+        weights = {**{name: 0.0 for name in BALL_REWARDS}, **TRACKING_REWARDS}
     for s in range(1, stage + 1):
         p, w = STAGES[s]
         params.update(p)

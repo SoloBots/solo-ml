@@ -50,6 +50,7 @@ FEET_EDGES = ((0.1185, 0.035), (0.1185, -0.035), (-0.0665, 0.035), (-0.0665, -0.
 SOLE_Z = -0.03
 KICK_REACH = ball_model.RADIUS + 0.01 + 0.04  # ball radius (+ its randomization range) + 4 cm
 BALL_DELAY_STEPS = 3  # observed ball position is 0-2 steps old
+FAR_AWAY = 50.0  # m, where stage 0 (walking only) puts the ball
 
 
 def uniform_log(lower: float, upper: float, shape, device) -> torch.Tensor:
@@ -376,6 +377,9 @@ class KickState(WalkState):
         )
         close = torch.rand(n, device=dev) < p.force_ball_close
         distance = torch.where(close, lo, distance)
+        if p.walk_only:
+            distance = torch.full((n,), FAR_AWAY, device=dev)  # stage 0: out of the way
+            rolling = close = torch.zeros(n, dtype=torch.bool, device=dev)
         angle = torch.randint(-180, 180, (n,), device=dev).float() / 180.0 * math.pi
         rel = torch.stack((distance * torch.cos(angle), distance * torch.sin(angle)), dim=-1)
         xy = robot_xy + rotate_2d(rel, yaw)

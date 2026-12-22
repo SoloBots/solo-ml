@@ -8,6 +8,7 @@ from k1_walk.motors import robot_gains
 from mjlab.rl.runner import MjlabOnPolicyRunner
 
 from k1_tasks.kick import ball as ball_model
+from k1_tasks.kick.params import KICK
 from k1_tasks.kick.state import FEET_EDGES, SOLE_Z
 
 POLICY_INTERFACE = "k1-kick/1"
@@ -15,6 +16,18 @@ POLICY_INTERFACE = "k1-kick/1"
 
 class KickRunner(MjlabOnPolicyRunner):
     export_onnx_on_save = True
+
+    def __init__(self, env, train_cfg: dict, log_dir: str | None = None, device: str = "cpu") -> None:
+        super().__init__(env, train_cfg, log_dir, device)
+        # The KL target of the current stage (params.py), if it has one, before each update.
+        default_kl = self.alg.desired_kl
+        update = self.alg.update
+
+        def update_with_stage_kl(*args, **kwargs):
+            self.alg.desired_kl = KICK.desired_kl if KICK.desired_kl is not None else default_kl
+            return update(*args, **kwargs)
+
+        self.alg.update = update_with_stage_kl
 
     def get_export_metadata(self, run_name: str) -> dict:
         meta = super().get_export_metadata(run_name)

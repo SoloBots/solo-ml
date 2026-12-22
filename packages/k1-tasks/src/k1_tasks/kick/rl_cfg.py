@@ -2,7 +2,7 @@
 
 Discount 0.98, GAE lambda 0.95, 24 steps per env per iteration, 20 passes over the
 whole batch, clip 0.2, adaptive learning rate aiming at a KL of 0.01 (B-Human: 0.003
-in the later stages, ``--desired-kl``). B-Human keeps the entropy between -11 and
+from stage 6 on, set by the stage schedule). B-Human keeps the entropy between -11 and
 -10 (13 actions: an action noise of ~0.11 rad, later -16.5..-16: ~0.075 rad); here
 the noise is clamped to 0.1-0.2 rad like the walk. Networks as the walk's. No
 symmetry (B-Human's kick runner has none, and kick requests are not mirrored).

@@ -11,6 +11,10 @@ IsaacGymRL K1 ball task (envs/t1_ball.py and K1_Ball.yaml, Apache-2.0):
   (rewards.py), at the values of their first training stage (params.py).
 * Episodes end 0.1 s after the trunk drops below 0.3 m, after the fourth kick, or
   after 30 s.
+* Training goes through stage 0 (walking from velocity commands, given where the
+  ball would be) and B-Human's stages 1-7 in one run (stages.py). For stage 0 the
+  environment also has the walk's command and tracking rewards, unused (weight 0)
+  in the kick stages.
 """
 
 from __future__ import annotations
@@ -19,9 +23,11 @@ import mjlab  # noqa: F401  (load mjlab before booster_mjlab.robots)
 from booster_mjlab.tasks.velocity.config.k1.env_cfgs import booster_k1_flat_env_cfg
 from k1_walk import env_cfg as walk_cfg
 from k1_walk import rewards as walk_rewards
+from k1_walk.commands import WalkCommandCfg
 from k1_walk.gait import HoldPoseActionCfg, LegActionCfg, clipped_actions, gait_clock
 from mjlab.envs import ManagerBasedRlEnvCfg
 from mjlab.envs.mdp.terminations import time_out
+from mjlab.managers.curriculum_manager import CurriculumTermCfg
 from mjlab.managers.event_manager import EventTermCfg
 from mjlab.managers.observation_manager import ObservationGroupCfg, ObservationTermCfg
 from mjlab.managers.reward_manager import RewardTermCfg
@@ -33,7 +39,9 @@ from mjlab.utils.noise import GaussianNoiseCfg
 from k1_tasks.kick import observations, rewards
 from k1_tasks.kick.actions import KickGaitActionCfg
 from k1_tasks.kick.ball import ball_cfg
-from k1_tasks.kick.params import STAGE_1_REWARDS
+from k1_tasks.kick.params import STAGE_1_REWARDS, TRACKING_REWARDS
+from k1_tasks.kick.rl_cfg import kick_ppo_runner_cfg
+from k1_tasks.kick.stages import DEFAULT_STAGE_ITERATIONS, KickStage, stage_starts
 from k1_tasks.kick.state import KickState, kicks_done, reset_ball, respawn_ball
 
 EPISODE_LENGTH_S = 30.0
@@ -67,6 +75,8 @@ REWARD_WEIGHTS = {
     "feet_height": -0.25,
     "ball_sole_yaw": 0.0,
     **STAGE_1_REWARDS,
+    # Stage 0 only (stages.py).
+    **{name: 0.0 for name in TRACKING_REWARDS},
 }
 # Terms that are the same as the walk's.
 FROM_WALK = (
@@ -115,10 +125,18 @@ def _observations(cfg: ManagerBasedRlEnvCfg, play: bool) -> None:
 
 def _rewards(cfg: ManagerBasedRlEnvCfg) -> None:
     limits = {"effort_limits": walk_cfg.TORQUE_REWARD_LIMITS}
-    params = {"torque_tiredness": limits, "torque_limits": limits}
+    params = {
+        "torque_tiredness": limits,
+        "torque_limits": limits,
+        "tracking_lin_vel_x": {"axis": 0},
+        "tracking_lin_vel_y": {"axis": 1},
+        "tracking_ang_vel": {"axis": 2},
+    }
     cfg.rewards = {
         name: RewardTermCfg(
-            func=getattr(walk_rewards if name in FROM_WALK else rewards, name),
+            func=walk_rewards.tracking
+            if name in TRACKING_REWARDS
+            else getattr(walk_rewards if name in FROM_WALK else rewards, name),
             weight=weight,
             params=params.get(name, {}),
         )
@@ -158,8 +176,16 @@ def kick_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
         "gait": KickGaitActionCfg(),
         "hold_pose": HoldPoseActionCfg(actuator_names=walk_cfg.HELD_JOINTS),
     }
-    cfg.commands = {}
+    # Stage 0's velocity commands (B-Human's walk ranges). The kick's gait never stops,
+    # so no standing commands.
+    cfg.commands = {"twist": WalkCommandCfg(still_proportion=0.0)}
     cfg.curriculum = {}
+    if not play:
+        steps = kick_ppo_runner_cfg().num_steps_per_env
+        cfg.curriculum["kick_stage"] = CurriculumTermCfg(
+            func=KickStage,
+            params={"starts": stage_starts(DEFAULT_STAGE_ITERATIONS, steps), "base_weights": dict(REWARD_WEIGHTS)},
+        )
     cfg.metrics = {}
     cfg.terminations = {
         "time_out": TerminationTermCfg(func=time_out, time_out=True),
@@ -168,7 +194,7 @@ def kick_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
             params={
                 "asset_name": "robot",
                 "ball_name": "ball",
-                "command_name": "",
+                "command_name": "twist",
                 "foot_contact_sensor": "feet_ground_contact",
                 "collision_sensor": "non_foot_ground_contact",
                 "leg_joints": walk_cfg.LEG_JOINTS,

@@ -35,8 +35,23 @@ def main(*, task: str, mjlab_task: str, num_envs: int, iterations: int, descript
     )
     parser.add_argument("--desired-kl", type=float, help="PPO's KL target (B-Human: 0.003 in later stages)")
     parser.add_argument("--std-range", type=float, nargs=2, metavar=("MIN", "MAX"), help="action noise clamp (rad)")
-    if k1_tasks.TASKS[mjlab_task] == "kick":
-        parser.add_argument("--stage", type=int, default=1, help="B-Human's kick training stage, 1-7 (params.py)")
+    kick = k1_tasks.TASKS[mjlab_task] == "kick"
+    if kick:
+        from k1_tasks.kick.stages import DEFAULT_STAGE_ITERATIONS
+
+        parser.add_argument(
+            "--stage-iterations",
+            type=int,
+            nargs=len(DEFAULT_STAGE_ITERATIONS),
+            default=DEFAULT_STAGE_ITERATIONS,
+            metavar="N",
+            help="iterations of stages 0-7 when one run trains them all (default: %(default)s)",
+        )
+        parser.add_argument(
+            "--stage",
+            type=int,
+            help="train only this stage (0 walking, 1-7 B-Human's, params.py), e.g. with --init-from",
+        )
     args = parser.parse_args()
 
     def configure(env_cfg, agent_cfg) -> None:
@@ -44,11 +59,21 @@ def main(*, task: str, mjlab_task: str, num_envs: int, iterations: int, descript
             agent_cfg.algorithm.desired_kl = args.desired_kl
         if args.std_range is not None:
             agent_cfg.actor.distribution_cfg["std_range"] = tuple(args.std_range)
-        if getattr(args, "stage", 1) != 1:
+        if not kick:
+            return
+        if args.stage is not None:
             from k1_tasks.kick.params import apply_stage
 
+            env_cfg.curriculum.pop("kick_stage", None)
             for name, weight in apply_stage(args.stage).items():
                 env_cfg.rewards[name].weight = weight
+        else:
+            from k1_tasks.kick.stages import stage_starts
+
+            starts = stage_starts(tuple(args.stage_iterations), agent_cfg.num_steps_per_env)
+            env_cfg.curriculum["kick_stage"].params["starts"] = starts
+            if sum(args.stage_iterations) != args.iterations:
+                print(f"[kick] note: stages add up to {sum(args.stage_iterations)} iterations, the run has {args.iterations}")
 
     train(
         args.mjlab_task,
@@ -59,6 +84,10 @@ def main(*, task: str, mjlab_task: str, num_envs: int, iterations: int, descript
         resume=not args.no_resume,
         init_from=args.init_from,
         configure=configure,
-        extra_params={k: v for k, v in vars(args).items() if k in ("stage", "desired_kl", "std_range") and v is not None},
+        extra_params={
+            k: v
+            for k, v in vars(args).items()
+            if k in ("stage", "stage_iterations", "desired_kl", "std_range") and v is not None
+        },
         default_task=task,
     )
