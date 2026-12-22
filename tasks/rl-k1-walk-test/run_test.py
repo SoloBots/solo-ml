@@ -159,7 +159,8 @@ def main() -> None:
     parser.add_argument("--seeds", type=int, default=3, help="episodes per command, ground and checkpoint")
     parser.add_argument("--retest", type=int, default=3, help="how many of the best to test again (0: none)")
     parser.add_argument("--retest-seeds", type=int, default=10)
-    parser.add_argument("--workers", type=int, default=int(os.environ.get("SLURM_CPUS_PER_TASK") or os.process_cpu_count() or 1))
+    cpus = int(os.environ.get("SLURM_CPUS_PER_TASK") or os.process_cpu_count() or 1)
+    parser.add_argument("--workers", type=int, default=cpus)
     args = parser.parse_args()
     if min(args.seeds, args.retest_seeds, args.workers) < 1 or args.retest < 0:
         parser.error("--seeds, --retest-seeds and --workers must be at least 1")
