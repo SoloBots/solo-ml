@@ -84,6 +84,8 @@ def main(*, task: str, mjlab_task: str, num_envs: int, iterations: int, descript
         resume=not args.no_resume,
         init_from=args.init_from,
         configure=configure,
+        # The kick's stage schedule starts at stage 0 again after --init-from.
+        restart_curricula=kick and args.stage is None,
         extra_params={
             k: v
             for k, v in vars(args).items()

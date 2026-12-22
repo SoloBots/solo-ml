@@ -39,6 +39,8 @@ class KickRunner(MjlabOnPolicyRunner):
         meta.update(
             {
                 "policy_interface": POLICY_INTERFACE,
+                # 0: a walk with the command in the ball's slots (stage 0), else the kick.
+                "kick_stage": KICK.stage,
                 # The 12 leg actions, in this order, then the step frequency (as the walk).
                 "action_joint_names": list(LEG_JOINTS),
                 "leg_action_limit": LEG_ACTION_LIMIT,

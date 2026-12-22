@@ -70,7 +70,8 @@ can't be the start: it sees 10 steps of history (344 inputs), the kick 58.
 
 By default one run goes through stages 0-7 (kick/stages.py). At each boundary the
 stage's parameters, reward weights and KL target (0.003 from stage 6) take effect.
-`Curriculum/kick_stage/stage` in MLflow shows where the run is, and a requeued job
+`Curriculum/kick_stage/stage` in MLflow (`Curriculum.kick_stage.stage` in a local
+file store) shows where the run is, and a requeued job
 continues in its stage. The default split of the 20 000 iterations is my guess
 (B-Human gives no counts): 1500, 6000, 2000, 2000, 2000, 2000, 3000, 1500. B-Human
 warns that moving on before the kick is fairly accurate costs accuracy later, so
@@ -81,6 +82,12 @@ python train.py                                            # stages 0-7, 20 000 
 python train.py --iterations 30000 --stage-iterations 1500 12000 3000 3000 3000 3000 3000 1500
 python train.py --stage 4 --init-from <run>/logs/<run id>/model_n.pt   # one stage by hand
 ```
+
+A requeued job resumes with the same command, so keep `--stage-iterations` as they
+were for that run (changed boundaries would put the resumed run in another stage).
+With `--init-from` and no `--stage`, the schedule starts over at stage 0. The
+exported `policy.onnx` says its stage in the metadata (`kick_stage`); `play.py`
+uses it, so a stage 0 policy is played with velocity commands as its inputs.
 
 `--desired-kl` and `--std-range` change PPO for the stages that don't set their own.
 Their entropy bounds are not ported; their learning-rate floor (1e-5) is RSL-RL's.

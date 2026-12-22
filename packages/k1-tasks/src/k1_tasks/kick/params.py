@@ -52,6 +52,8 @@ class KickParams:
     disable_sole_yaw_direction_penalty: bool = False
     disable_deviation_flag: bool = True
     disable_extra_deviation_flag: bool = True
+    # The training stage these values belong to (apply_stage), for the ONNX metadata.
+    stage: int = 1
     # Stage 0: walk from velocity commands, given in the ball's observation slots.
     walk_only: bool = False
     # PPO's KL target (B-Human: 0.003 from their stage 5, our 6); None keeps rl_cfg's.
@@ -130,6 +132,7 @@ def apply_stage(stage: int) -> dict[str, float]:
         p, w = STAGES[s]
         params.update(p)
         weights.update(w)
+    params["stage"] = stage
     fresh = KickParams()
     for field in dataclasses.fields(KickParams):
         setattr(KICK, field.name, params.get(field.name, getattr(fresh, field.name)))

@@ -142,6 +142,11 @@ class KickState(WalkState):
         fresh = self.fresh.unsqueeze(-1)
         self.filtered_lin_vel = data.root_link_lin_vel_b * FILTER_WEIGHT + self.filtered_lin_vel * (1 - FILTER_WEIGHT)
         self.filtered_ang_vel = data.root_link_ang_vel_b * FILTER_WEIGHT + self.filtered_ang_vel * (1 - FILTER_WEIGHT)
+        # The walk's direction match, for stage 0's tracking rewards (k1_walk/state.py).
+        twist, lin_vel = self.command().twist, data.root_link_lin_vel_b
+        tracking_ratio = torch.maximum(twist[:, 0].abs(), twist[:, 1].abs()).clamp(max=1.0)
+        error = wrap(torch.atan2(lin_vel[:, 1], lin_vel[:, 0]) - torch.atan2(twist[:, 1], twist[:, 0]))
+        self.walk_direction = tracking_ratio * torch.exp(-error.square() / 0.5) + (1.0 - tracking_ratio)
 
         found = env.scene[self.foot_contact_sensor].data.found
         self.last_feet_contact = self.feet_contact
