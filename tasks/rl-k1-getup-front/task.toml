@@ -5,7 +5,7 @@ description = "Booster K1 get-up from lying on its front (mjlab PPO, B-Human key
 command = "python train.py --iterations 10000 --num-envs 1024"
 
 [slurm]
-time = "12:00:00"
+time = "4:00:00"
 cpus = 8
 mem = "32G"
 
