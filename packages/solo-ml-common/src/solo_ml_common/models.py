@@ -2,7 +2,7 @@
 
 A training run registers the ONNX export of every checkpoint it saves
 (:func:`register_checkpoint`). They are listed in the "Models" tab of the run's experiment,
-named ``iteration_<n>``. A test finds them with :func:`checkpoints` and logs its results with
+named ``<run name>_<iteration>``. A test finds them with :func:`checkpoints` and logs its results with
 ``mlflow.log_metrics(..., model_id=...)``.
 
 Only the ``policy.onnx`` is stored in the model, byte for byte what the run exported. The
@@ -19,24 +19,42 @@ from typing import TYPE_CHECKING
 
 from mlflow import MlflowClient
 from mlflow.entities import LoggedModel, LoggedModelOutput, Run
+from mlflow.utils.mlflow_tags import MLFLOW_SOURCE_NAME, MLFLOW_USER
 
 if TYPE_CHECKING:
     import onnx
 
 MODEL_TYPE = "checkpoint"
 POLICY_FILE = "policy.onnx"
+# MLflow refuses model names with these.
+_NOT_IN_NAMES = re.compile(r"""[/:.%"']""")
 _CHECKPOINT = re.compile(r"checkpoints/model_(\d+)\.pt")
 # RSL-RL's observation normalizer divides by the standard deviation plus this.
 _NORMALIZER_EPS = 1e-2
 
 
+def logged_from(run: Run) -> str | None:
+    """Where the run trained: ``<MLflow user>_hpc`` for a Slurm job, otherwise the hostname.
+
+    MLflow shows it as "Logged from". It comes from the run's tags, so it is also right for
+    a checkpoint that a test registers later on another machine.
+    """
+    tags = run.data.tags
+    if tags.get("solo.slurm_job_id"):
+        return f"{tags.get(MLFLOW_USER, 'unknown')}_hpc"
+    return tags.get("solo.host")
+
+
 def register_checkpoint(run: Run, policy: str | Path, iteration: int) -> str:
     """Registers ``policy`` (an ONNX file) as the run's model of ``iteration``; returns the model id."""
     client = MlflowClient()
+    run = client.get_run(run.info.run_id)  # the active run object does not have all tags
     tags = {key: run.data.tags[key] for key in ("solo.task", "solo.run_id") if key in run.data.tags}
+    if source := logged_from(run):
+        tags[MLFLOW_SOURCE_NAME] = source
     model = client.create_logged_model(
         experiment_id=run.info.experiment_id,
-        name=f"iteration_{iteration}",
+        name=f"{_NOT_IN_NAMES.sub('-', run.info.run_name)}_{iteration}",
         source_run_id=run.info.run_id,
         params={"iteration": str(iteration)},
         tags=tags,
