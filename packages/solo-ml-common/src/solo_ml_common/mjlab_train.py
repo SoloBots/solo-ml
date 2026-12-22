@@ -15,6 +15,8 @@ from pathlib import Path
 
 import mlflow
 
+from solo_ml_common.archive import upload
+
 MLFLOW_WRITER = "solo_ml_common.rsl_rl_mlflow:MlflowLogWriter"
 
 
@@ -64,7 +66,8 @@ def train(
     newest one and only trains the iterations that are left.
 
     ``init_from`` starts from another run's checkpoint (the weights and optimizer,
-    not its iteration count), for training in stages. A resumed run ignores it.
+    not its iteration count), for training in stages. A resumed run ignores it. It can be
+    in MLflow: ``runs:/<MLflow run id>/checkpoints/model_<n>.pt``.
     ``configure(env_cfg, agent_cfg)`` can change the task's configuration first.
     ``extra_params`` are logged to MLflow with the others.
     """
@@ -119,15 +122,28 @@ def train(
         elif init_from is not None:
             print(f"[solo-ml] starting from {init_from}")
             # map_location: a CUDA checkpoint also starts a CPU run.
-            runner.load(str(init_from), map_location=device)
+            runner.load(fetch_checkpoint(init_from), map_location=device)
             runner.current_learning_iteration = 0
         remaining = iterations - runner.current_learning_iteration
-        if remaining > 0:
-            runner.learn(num_learning_iterations=remaining, init_at_random_ep_len=checkpoint is None)
+        try:
+            if remaining > 0:
+                runner.learn(num_learning_iterations=remaining, init_at_random_ep_len=checkpoint is None)
+        except (SystemExit, KeyboardInterrupt):
+            # Cancelled: keep the policy of the last save, if there was one.
+            if (log_dir / f"{log_dir.name}.onnx").exists():
+                export_policy(runner, log_dir)
+            raise
 
         export_policy(runner, log_dir)
         env.close()
     return log_dir
+
+
+def fetch_checkpoint(source: Path | str) -> str:
+    """The local path of a checkpoint, downloaded first if it is a ``runs:/`` URI."""
+    if not str(source).startswith("runs:/"):
+        return str(source)
+    return mlflow.artifacts.download_artifacts(artifact_uri=str(source))
 
 
 def export_policy(runner, log_dir: Path) -> None:
@@ -144,7 +160,7 @@ def export_policy(runner, log_dir: Path) -> None:
             shutil.copyfile(exported, policy)
         else:
             runner.export_policy_to_onnx(str(log_dir), policy.name)
-        mlflow.log_artifact(str(policy), artifact_path="policy")
+        upload(mlflow.active_run().info.run_id, policy, "policy")
         print(f"[solo-ml] policy exported to {policy}")
     except Exception as err:  # the checkpoints are still there to export later
         print(f"[solo-ml] ONNX export skipped: {err}")

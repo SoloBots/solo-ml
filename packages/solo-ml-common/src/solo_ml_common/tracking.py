@@ -23,6 +23,9 @@ from pathlib import Path
 from typing import Any, Iterator
 
 import mlflow
+from mlflow.exceptions import MlflowException
+
+from solo_ml_common import archive
 
 
 def run_info(default_task: str) -> dict[str, str]:
@@ -54,6 +57,20 @@ def _raise_cancelled(signum, frame) -> None:
     raise Cancelled()
 
 
+def _earlier_run(run_dir: Path | None) -> mlflow.entities.Run | None:
+    """The MLflow run that this Slurm job started before it was requeued, if it still exists."""
+    run_id = archive.read_run_id(run_dir) if run_dir is not None else None
+    if run_id is None:
+        return None
+    try:
+        run = mlflow.MlflowClient().get_run(run_id)
+    except MlflowException as err:
+        if err.error_code == "RESOURCE_DOES_NOT_EXIST":
+            return None
+        raise
+    return run if run.info.lifecycle_stage == "active" else None
+
+
 @contextmanager
 def start_run(default_task: str, params: dict[str, Any] | None = None) -> Iterator[mlflow.ActiveRun]:
     """Starts an MLflow run named after the solo run id and tagged with Slurm/git metadata.
@@ -64,6 +81,10 @@ def start_run(default_task: str, params: dict[str, Any] | None = None) -> Iterat
     Ctrl+C, the run is marked KILLED instead of staying RUNNING forever. Python's default
     SIGTERM handling ends the process at once, before MLflow can close the run, so SIGTERM
     is turned into an exception here.
+
+    In a Slurm job the submitted code is logged too, and a requeued job continues its MLflow
+    run, so that a run folder belongs to exactly one MLflow run. The job script saves the
+    other files of the run folder when the job ends (archive.py).
     """
     info = run_info(default_task)
     if not os.environ.get("MLFLOW_TRACKING_URI"):
@@ -77,13 +98,29 @@ def start_run(default_task: str, params: dict[str, Any] | None = None) -> Iterat
     tags = {f"solo.{key}": value for key, value in info.items() if value}
     main_thread = threading.current_thread() is threading.main_thread()
     previous = signal.signal(signal.SIGTERM, _raise_cancelled) if main_thread else None
+    run_dir = archive.run_dir_from_env()
+    earlier = _earlier_run(run_dir)
+    if earlier is not None:
+        tags[archive.SAVED_TAG] = "false"  # until this attempt's files are saved as well
+        # MLflow params can't change; what a requeue adds or changes is in train.log.
+        params = {k: v for k, v in (params or {}).items() if k not in earlier.data.params}
     run_id = None
     try:
-        with mlflow.start_run(run_name=info["run_id"], tags=tags) as run:
+        with mlflow.start_run(
+            run_id=earlier.info.run_id if earlier is not None else None,
+            run_name=info["run_id"],
+            tags=tags,
+        ) as run:
             run_id = run.info.run_id
             print(f"[solo-ml] MLflow run {run_id} at {mlflow.get_tracking_uri()}")
             if params:
                 mlflow.log_params(params)
+            if run_dir is not None:
+                archive.write_run_id(run_dir, run_id)
+                try:
+                    archive.log_code(run_dir, run_id)
+                except Exception as err:  # the end of the job tries again
+                    print(f"[solo-ml] could not log the code yet: {err}")
             yield run
     except (Cancelled, KeyboardInterrupt):
         # MLflow has already closed the run as FAILED (or not at all, if the signal hit

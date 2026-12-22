@@ -17,6 +17,8 @@ from dataclasses import asdict, is_dataclass
 import mlflow
 from rsl_rl.utils.log_writer import LogWriter
 
+from solo_ml_common.archive import upload
+
 _INVALID = re.compile(r"[^0-9A-Za-z_\-. /]")
 
 
@@ -58,13 +60,13 @@ class MlflowLogWriter(LogWriter):
 
     def save_model(self, model_path: str, it: int) -> None:
         if self.log_models:
-            mlflow.log_artifact(model_path, artifact_path="checkpoints")
+            upload(mlflow.active_run().info.run_id, model_path, "checkpoints")
 
     def save_file(self, path: str) -> None:
-        mlflow.log_artifact(path, artifact_path="files")
+        upload(mlflow.active_run().info.run_id, path, "files")
 
     def save_video(self, video: pathlib.Path, it: int) -> None:
-        mlflow.log_artifact(str(video), artifact_path="videos")
+        upload(mlflow.active_run().info.run_id, video, "videos")
 
     def stop(self) -> None:
         self._flush()

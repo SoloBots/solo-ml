@@ -30,7 +30,8 @@ def main(*, task: str, mjlab_task: str, num_envs: int, iterations: int, descript
     parser.add_argument(
         "--init-from",
         type=Path,
-        help="start from this checkpoint (model_<n>.pt of an earlier run), for training in stages",
+        help="start from this checkpoint (model_<n>.pt of an earlier run, or "
+        "runs:/<MLflow run id>/checkpoints/model_<n>.pt), for training in stages",
     )
     parser.add_argument("--desired-kl", type=float, help="PPO's KL target (B-Human: 0.003 in later stages)")
     parser.add_argument("--std-range", type=float, nargs=2, metavar=("MIN", "MAX"), help="action noise clamp (rad)")
