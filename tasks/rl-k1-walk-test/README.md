@@ -21,8 +21,8 @@ the test covers the checkpoints saved so far, and the result says so.
 ## What happens
 
 1. Training registers each checkpoint it saves (every 250 iterations) as a model in
-   MLflow, `iteration_<n>`. For runs from before that, the test does it first, from the
-   saved `checkpoints/model_<n>.pt` and the final `policy.onnx`.
+   MLflow, `iteration_<n>`. For runs of older code, the test does it first, from the
+   saved `checkpoints/model_<n>.pt` and the run's ONNX file. That works while they train, too.
 2. Every checkpoint walks through the same episodes of 10 s: standing, slow, forward,
    fast, backward, sideways, turning, mixed and randomly changing commands, on flat and on
    level 10 rough ground, with 3 seeds (`--seeds`). A seed sets the start pose and the
@@ -32,25 +32,29 @@ the test covers the checkpoints saved so far, and the result says so.
 
 ## Results in MLflow
 
-* The test's run in the experiment `rl-k1-walk-test` has every metric over the training
-  iteration, and each single episode in `results/episodes.csv`.
+The test has no MLflow run of its own. Everything goes to the training run it tests:
+
 * The **Models** page of the experiment `rl-k1-walk` lists the checkpoints of all runs with
-  their scores. Sort by `score`. (If it is called "Agent versions", switch from "GenAI" to
-  "Model training" at the top left.)
-* The training run gets the tags `solo.best_iteration`, `solo.best_iteration_reason` and
-  `solo.tested_by`.
+  their scores. Sort by `test/score`. (If it is called "Agent versions", switch from "GenAI"
+  to "Model training" at the top left.)
+* The training run shows the same metrics over the training iteration, and has each single
+  episode in `velocity_test/episodes-<time>.csv`.
+* Its tags `solo.best_iteration` and `solo.best_iteration_reason` name the best checkpoint.
+
+Testing a run again adds to the same metrics; the newest value counts. `--policy` only prints
+the scores.
 
 | Metric | |
 | --- | --- |
-| `score` | 0 to 100, higher is better. 100: exactly the commanded velocity whenever it is compared (from 1.5 s after each new command) |
-| `fall_rate` | share of the episodes with a fall, averaged over the kinds of command and grounds, which all count the same |
-| `error_speed` | mean size of the velocity error, forward and sideways together, m/s |
-| `error_x`, `error_y` | mean absolute error of the forward and the sideways velocity, m/s |
-| `error_turn` | mean absolute error of the turn rate, rad/s |
-| `flat/...`, `rough/...` | the same for one kind of ground, plus `score_<kind of command>` |
+| `test/score` | 0 to 100, higher is better. 100: exactly the commanded velocity whenever it is compared (from 1.5 s after each new command) |
+| `test/fall_rate` | share of the episodes with a fall, averaged over the kinds of command and grounds, which all count the same |
+| `test/error_speed` | mean size of the velocity error, forward and sideways together, m/s |
+| `test/error_x`, `test/error_y` | mean absolute error of the forward and the sideways velocity, m/s |
+| `test/error_turn` | mean absolute error of the turn rate, rad/s |
+| `test/flat/...`, `test/rough/...` | the same for one kind of ground, plus `score_<kind of command>` |
 | `retest/...` | the same from the second round |
 
-The errors only cover the time before a fall, so read them together with `fall_rate`. In
+The errors only cover the time before a fall, so read them together with `test/fall_rate`. In
 the score, the time after a fall counts as 0. `velocity_test.py` has the commands and the
 exact definition. Scores are only comparable as long as those stay the same.
 

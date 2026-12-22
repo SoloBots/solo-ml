@@ -13,10 +13,15 @@ from __future__ import annotations
 
 import re
 import tempfile
+from collections.abc import Callable
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from mlflow import MlflowClient
 from mlflow.entities import LoggedModel, LoggedModelOutput, Run
+
+if TYPE_CHECKING:
+    import onnx
 
 MODEL_TYPE = "checkpoint"
 POLICY_FILE = "policy.onnx"
@@ -72,37 +77,53 @@ def checkpoints(run: Run) -> dict[int, LoggedModel]:
             return dict(sorted(found.items()))
 
 
-def register_missing(run: Run) -> list[int]:
-    """Registers checkpoints that the run saved without registering them (older runs).
+def register_missing(run: Run, complete: Callable[[onnx.ModelProto], None] | None = None) -> list[int]:
+    """Registers checkpoints that the run saved without registering them.
 
-    Their ONNX files were not kept, only ``checkpoints/model_<n>.pt`` and the final
-    ``policy/policy.onnx``. All checkpoints of a run share the network and the metadata, so
-    each one is that file with the checkpoint's weights in it. That is checked with the last
-    checkpoint, which must give exactly the final policy.
+    That is, runs of older code, also while they are still training. Their ONNX files were
+    not kept, only ``checkpoints/model_<n>.pt`` and one ONNX file: the final
+    ``policy/policy.onnx``, or until the training ends the latest export in ``checkpoints/``.
+    All checkpoints of a run share the network and the metadata, so each one is that file
+    with the checkpoint's weights in it. That is checked with the checkpoint the file came
+    from, which must give exactly the same file.
+
+    ``complete`` can add metadata that the export in ``checkpoints/`` does not have yet.
     """
     client = MlflowClient()
     run_id = run.info.run_id
-    listed = [_CHECKPOINT.fullmatch(item.path) for item in client.list_artifacts(run_id, "checkpoints")]
-    saved = sorted(int(match[1]) for match in listed if match)
-    registered = checkpoints(run)
-    missing = [iteration for iteration in saved if iteration not in registered]
-    if not missing or not any(item.path == "policy/policy.onnx" for item in client.list_artifacts(run_id, "policy")):
+
+    def saved() -> list[int]:
+        listed = [_CHECKPOINT.fullmatch(item.path) for item in client.list_artifacts(run_id, "checkpoints")]
+        return sorted(int(match[1]) for match in listed if match)
+
+    if set(saved()) <= checkpoints(run).keys():
+        return []
+    exports = [item.path for item in client.list_artifacts(run_id, "policy") if item.path == "policy/policy.onnx"]
+    exports += [item.path for item in client.list_artifacts(run_id, "checkpoints") if item.path.endswith(".onnx")]
+    if not exports:
         return []
 
     import onnx
 
     with tempfile.TemporaryDirectory() as tmp:
+        export = onnx.load(client.download_artifacts(run_id, exports[0], tmp))
 
         def rebuilt(iteration: int) -> onnx.ModelProto:
             path = Path(client.download_artifacts(run_id, f"checkpoints/model_{iteration}.pt", tmp))
             try:
-                return _with_weights(final, path)
+                return _with_weights(export, path)
             finally:
                 path.unlink()
 
-        final = onnx.load(client.download_artifacts(run_id, "policy/policy.onnx", tmp))
-        if rebuilt(saved[-1]) != final:
-            raise ValueError(f"checkpoint {saved[-1]} of run {run_id} does not match its policy.onnx")
+        # Listed after the download: a running training may just have saved again. It uploads
+        # the .pt file first, so the export belongs to the last checkpoint or the one before.
+        iterations = saved()
+        if not any(rebuilt(iteration) == export for iteration in reversed(iterations[-2:])):
+            raise ValueError(f"no recent checkpoint of run {run_id} matches its {exports[0]}")
+        if complete is not None:
+            complete(export)
+        registered = checkpoints(run)
+        missing = [iteration for iteration in iterations if iteration not in registered]
         for iteration in missing:
             policy = Path(tmp) / "rebuilt.onnx"
             onnx.save(rebuilt(iteration), str(policy))
