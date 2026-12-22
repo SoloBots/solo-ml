@@ -21,7 +21,7 @@ the test covers the checkpoints saved so far, and the result says so.
 ## What happens
 
 1. Training registers each checkpoint it saves (every 250 iterations) as a model in
-   MLflow, `iteration_<n>`. For runs of older code, the test does it first, from the
+   MLflow, `<run name>_<iteration>`. For runs of older code, the test does it first, from the
    saved `checkpoints/model_<n>.pt` and the run's ONNX file. That works while they train, too.
 2. Every checkpoint walks through the same episodes of 10 s: standing, slow, forward,
    fast, backward, sideways, turning, mixed and randomly changing commands, on flat and on
