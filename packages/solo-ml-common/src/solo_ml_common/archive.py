@@ -88,7 +88,11 @@ def _upload(run_dir: Path, run_id: str, path: Path, artifact_dir: str) -> tuple[
     entry = {"size": path.stat().st_size, "sha256": _sha256(path)}
     MlflowClient().log_artifact(run_id, str(path), artifact_dir)
     name = f"{artifact_dir}/{path.name}"
-    _remember(run_dir, name, entry)
+    try:
+        _remember(run_dir, name, entry)
+    except OSError as err:
+        # The file is safe; the archive will compare it with MLflow by content instead.
+        print(f"[solo-ml] could not note the upload of {name}: {err}")
     return name, entry
 
 
@@ -155,12 +159,22 @@ def _submitted_files(run_dir: Path) -> list[str]:
     return [n for n in names if n not in skipped and not SKIPPED_DIRS & set(PurePosixPath(n).parts)]
 
 
-def log_code(run_dir: Path, run_id: str) -> None:
-    """Logs the submitted code and the list of input files, once per MLflow run."""
+def log_code(run_dir: Path, run_id: str) -> dict[str, dict]:
+    """Logs the submitted code and the list of input files, once per MLflow run.
+
+    Returns both artifacts with their size and hash (no list if there are no inputs).
+    """
     submitted = _submitted_files(run_dir)
-    if not submitted or SNAPSHOT in _remembered(run_dir):
-        return
+    if not submitted:
+        return {}
     inputs = _input_paths(run_dir)
+    needed = [SNAPSHOT]
+    if any((run_dir / name).is_relative_to(p) for name in submitted for p in inputs):
+        needed.append(INPUTS)
+    known = _remembered(run_dir)
+    logged = {name: known[name] for name in needed if name in known}
+    if len(logged) == len(needed):
+        return logged
     with tempfile.TemporaryDirectory() as tmp:
         archive, listing = Path(tmp) / Path(SNAPSHOT).name, Path(tmp) / Path(INPUTS).name
         with tarfile.open(archive, "w:gz") as tar, open(listing, "w", encoding="utf-8") as out:
@@ -170,9 +184,10 @@ def log_code(run_dir: Path, run_id: str) -> None:
                     out.write(f"{path.stat().st_size}\t{name}\n")
                 else:
                     tar.add(path, arcname=name)
-        _upload(run_dir, run_id, archive, "code")
-        if listing.stat().st_size:
-            _upload(run_dir, run_id, listing, "code")
+        for name, path in ((SNAPSHOT, archive), (INPUTS, listing)):
+            if name in needed and name not in logged:
+                logged[name] = _upload(run_dir, run_id, path, "code")[1]
+    return logged
 
 
 def _files_to_save(run_dir: Path) -> dict[Path, str]:
@@ -202,7 +217,14 @@ def _files_to_save(run_dir: Path) -> dict[Path, str]:
                 continue  # a run without a file list: inputs can't be told from new files
             inside_task = path.is_relative_to(task_dir)
             base = path.relative_to(task_dir) if inside_task else rel
-            files[path] = PurePosixPath("outputs" if inside_task else "job", base.parent).as_posix()
+            target = PurePosixPath("outputs" if inside_task else "job", base.parent).as_posix()
+            if inside_task and base.parent == Path("logs", run_dir.name):
+                # Where training logs these itself, and where --init-from looks for them.
+                if path.match("model_*.pt"):
+                    target = "checkpoints"
+                elif name == "policy.onnx":
+                    target = "policy"
+            files[path] = target
     return files
 
 
@@ -211,15 +233,22 @@ def _same_content(run_id: str, artifact: str, sha256: str) -> bool:
         return _sha256(Path(MlflowClient().download_artifacts(run_id, artifact, tmp))) == sha256
 
 
-def _save_file(run_dir: Path, run_id: str, path: Path, folder: str, known: dict, listed: dict):
-    """Makes sure the file's content is in MLflow; returns where, and its size and hash."""
+def _save_file(
+    run_dir: Path, run_id: str, path: Path, folder: str, known: dict, listed: dict, targets: set
+) -> tuple[str, dict]:
+    """Makes sure the file's content is in MLflow; returns where, and its size and hash.
+
+    Artifacts in ``targets`` belong to a file of their own, which may replace them in this
+    pass, so only that file can rely on them.
+    """
+    others = targets - {f"{folder}/{path.name}"}
     entry = {"size": path.stat().st_size, "sha256": _sha256(path)}
     for name, other in known.items():
-        if other == entry and listed.get(name) == entry["size"]:
+        if name not in others and other == entry and listed.get(name) == entry["size"]:
             return name, entry
     # Logged by something that does not remember it: compare the content itself.
     for name, size in listed.items():
-        if name not in known and size == entry["size"] and PurePosixPath(name).name == path.name:
+        if name not in known and name not in others and size == entry["size"] and PurePosixPath(name).name == path.name:
             if _same_content(run_id, name, entry["sha256"]):
                 _remember(run_dir, name, entry)
                 return name, entry
@@ -265,6 +294,12 @@ def _find_run(run_dir: Path) -> str | None:
     return runs[0].info.run_id if runs else None
 
 
+def mark_unsaved(run_dir: Path) -> None:
+    """Clears the saved tag when a requeued job starts writing to its run folder again."""
+    if run_id := read_run_id(run_dir.resolve()):
+        MlflowClient().set_tag(run_id, SAVED_TAG, "false")
+
+
 def archive(run_dir: Path) -> bool:
     """Uploads what is missing and returns whether the run folder can be deleted."""
     run_dir = run_dir.resolve()
@@ -285,25 +320,25 @@ def archive(run_dir: Path) -> bool:
     else:
         write_run_id(run_dir, run_id)
         try:
-            log_code(run_dir, run_id)
+            saved.update(log_code(run_dir, run_id))
         except Exception as err:
             problems.append(f"code snapshot: {err}")
         known, listed = _remembered(run_dir), _list_artifacts(run_id)
-        if (run_dir / SUBMITTED_FILES).exists() and SNAPSHOT in known:
-            saved[SNAPSHOT] = known[SNAPSHOT]
+        files = _files_to_save(run_dir)
+        targets = {f"{folder}/{path.name}" for path, folder in files.items()} | {f"job/{LOG_FILE}"}
 
         def save(item: tuple[Path, str]) -> None:
             path, folder = item
             if len(problems) >= MAX_PROBLEMS:
                 return  # not saved anyway: don't wait for the retries of every other file
             try:
-                name, entry = _save_file(run_dir, run_id, path, folder, known, listed)
+                name, entry = _save_file(run_dir, run_id, path, folder, known, listed, targets)
                 saved[name] = entry
             except Exception as err:
                 problems.append(f"{path.relative_to(run_dir)}: {err}")
 
         with ThreadPoolExecutor(max_workers=8) as pool:
-            list(pool.map(save, _files_to_save(run_dir).items()))
+            list(pool.map(save, files.items()))
 
         listed = _list_artifacts(run_id)
         for name, entry in saved.items():

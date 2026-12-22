@@ -15,14 +15,14 @@
 set -euo pipefail
 
 RUN_DIR={{run_dir}}
+PYTHON=$RUN_DIR/.venv/bin/python
 finish() {
     local code=$?
     # Record how the job ended, so `solo ml status` and `solo ml clean` work even without sacct.
     echo "$code" > "$RUN_DIR/.solo-exit"
-    # Save the log and all outputs to MLflow, so the run folder can be deleted. Without the
-    # environment there was no training, so there is nothing to save either.
-    if [ -n "${SYNCED:-}" ]; then
-        uv run --frozen python -m solo_ml_common.save_run "$RUN_DIR" ||
+    # Save the log and all outputs to MLflow, so the run folder can be deleted.
+    if [ -x "$PYTHON" ]; then
+        "$PYTHON" -m solo_ml_common.save_run "$RUN_DIR" ||
             echo "== solo ml: NOT everything is in MLflow, keep $RUN_DIR"
     fi
     exit "$code"
@@ -72,8 +72,12 @@ if ! command -v uv >/dev/null 2>&1; then
     export PATH="$HOME/.local/bin:$PATH"
 fi
 
+# After a requeue: the earlier attempt's "saved" tag does not cover what this one writes.
+if [ -f "$RUN_DIR/.solo-mlflow/run_id" ] && [ -x "$PYTHON" ]; then
+    "$PYTHON" -m solo_ml_common.save_run --mark-unsaved "$RUN_DIR"
+fi
+
 uv sync --frozen
-SYNCED=1
 cat <<'SOLO_COMMAND'
 == solo ml: running: uv run --frozen {{command}}
 SOLO_COMMAND

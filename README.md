@@ -92,7 +92,8 @@ after a cancel) has no `true` tag either. A requeued job continues its MLflow ru
 
 Not saved: the `.venv` (`uv sync --frozen` rebuilds it from the snapshot) and input
 data uploaded with `[files] include`, such as `dataset/`, because it is a copy from
-your machine. `code/inputs.txt` lists those files.
+your machine. `code/inputs.txt` lists those files. Input files that
+the job itself changed are saved under `outputs/`.
 
 To try again, or to save runs from before this existed, run this on the cluster in
 a task folder of a current checkout or run that has its `.venv`, with

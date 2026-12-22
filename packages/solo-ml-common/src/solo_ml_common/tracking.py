@@ -117,7 +117,10 @@ def start_run(default_task: str, params: dict[str, Any] | None = None) -> Iterat
                 mlflow.log_params(params)
             if run_dir is not None:
                 archive.write_run_id(run_dir, run_id)
-                archive.log_code(run_dir, run_id)
+                try:
+                    archive.log_code(run_dir, run_id)
+                except Exception as err:  # the end of the job tries again
+                    print(f"[solo-ml] could not log the code yet: {err}")
             yield run
     except (Cancelled, KeyboardInterrupt):
         # MLflow has already closed the run as FAILED (or not at all, if the signal hit
