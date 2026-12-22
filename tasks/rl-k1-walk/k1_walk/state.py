@@ -72,6 +72,8 @@ class WalkState:
         self.joint_vel, self.last_joint_vel = z3(12), z3(12)
         self.base_height = z3()
         self.collisions = z3()
+        # This episode's distances for the terrain curriculum (terrain.py).
+        self.commanded_distance, self.walked_distance = z3(), z3()
         self.fresh = torch.ones(n, dtype=torch.bool, device=dev)
         self.env = env
 
@@ -89,6 +91,8 @@ class WalkState:
         self.feet_contact[env_ids] = False
         self.last_feet_contact[env_ids] = False
         self.feet_vel_filtered[env_ids] = 0.0
+        self.commanded_distance[env_ids] = 0.0
+        self.walked_distance[env_ids] = 0.0
         self.fresh[env_ids] = True
 
     def __call__(self, env: ManagerBasedRlEnv, **_) -> torch.Tensor:
@@ -109,6 +113,11 @@ class WalkState:
         lin_vel, ang_vel = data.root_link_lin_vel_b, data.root_link_ang_vel_b
         self.filtered_lin_vel = lin_vel * weight + self.filtered_lin_vel * (1.0 - weight)
         self.filtered_ang_vel = ang_vel * weight + self.filtered_ang_vel * (1.0 - weight)
+
+        # Distance asked for, and walked in the direction asked for.
+        speed = twist[:, :2].norm(dim=-1)
+        self.commanded_distance += speed * self.dt
+        self.walked_distance += (lin_vel[:, :2] * twist[:, :2]).sum(dim=-1) / speed.clamp(min=1.0e-6) * self.dt
 
         # How well the walking direction matches the command (1 when nothing to match).
         tracking_ratio = torch.maximum(twist[:, 0].abs(), twist[:, 1].abs()).clamp(max=1.0)

@@ -2,8 +2,8 @@
 
 Importing this package registers:
 
-* ``Solo-K1-Walk-Flat``: velocity commands on flat ground (default)
-* ``Solo-K1-Walk-Rough``: the same on up to 10 cm of rough terrain
+* ``Solo-K1-Walk-Flat``: velocity commands on flat ground
+* ``Solo-K1-Walk-Rough``: flat ground first, then rough terrain (train.py's default)
 """
 
 # mjlab must be imported before booster_mjlab.robots: mjlab loads every installed
