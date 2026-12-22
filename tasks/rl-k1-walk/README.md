@@ -20,6 +20,9 @@ logged to MLflow under `policy/`. `Metrics/falls_per_s_standing` and
 to walk. A requeued job resumes from its newest
 checkpoint (`--no-resume` turns that off).
 
+Each checkpoint is also a model in MLflow, `iteration_<n>`. Find out which one follows
+commands best with [`solo ml run rl-k1-walk-test`](../rl-k1-walk-test/README.md).
+
 Other options: `--iterations`, `--num-envs`, `--save-interval`, `--seed`, and the ones
 in the next section.
 
