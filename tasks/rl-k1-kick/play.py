@@ -1,10 +1,12 @@
-"""Watches a checkpoint in mjlab's viewer: ``python play.py Solo-K1-Kick --checkpoint-file <model_n.pt>``.
+"""Watches a trained policy (policy.onnx or model_<n>.pt) in mjlab's viewer.
 
-Needs a display (MUJOCO_GL unset or "glfw"); ``--viewer viser`` opens it in the browser instead.
+    uv run python play.py                  # newest logs/*/policy.onnx in this folder
+    uv run python play.py path/to/policy.onnx
+
+All options: ``uv run python play.py --help``. The code is in packages/k1-tasks.
 """
 
-import k1_tasks  # noqa: F401  registers the Solo-K1-* tasks
-from mjlab.scripts.play import main
+from k1_tasks.play import main
 
 if __name__ == "__main__":
-    main()
+    main(mjlab_task="Solo-K1-Kick")

@@ -80,4 +80,4 @@ Their PPO changes between stages (lower entropy, learning rate or KL) are the
   ball, joint offset and mass randomization from their config (booster_mjlab's own
   randomization stays), the bound and entropy losses, and the symmetry loss (also off
   in their runner for these tasks).
-- mjlab's play script (`play.py`) uses stage 1 kick parameters.
+- `play.py` (k1_tasks/play.py, mjlab's viewer, takes policy.onnx or model_n.pt) uses stage 1 kick parameters.
