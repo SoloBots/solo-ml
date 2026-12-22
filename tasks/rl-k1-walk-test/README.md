@@ -58,6 +58,27 @@ The errors only cover the time before a fall, so read them together with `test/f
 the score, the time after a fall counts as 0. `velocity_test.py` has the commands and the
 exact definition. Scores are only comparable as long as those stay the same.
 
+## Deleting the other models
+
+```sh
+solo ml run rl-k1-walk-test --local -- --clean                  # list what would go, and why
+solo ml run rl-k1-walk-test --local -- --clean --delete         # delete it
+solo ml run rl-k1-walk-test --local -- --clean --keep 750 1500  # never delete these
+```
+
+Add `--run` as above for another run than the newest. It uses the results of the run's last
+test and takes seconds.
+
+A checkpoint goes only if another one of the same run beats it: at least as good in flat
+score, rough score, falls, speed error and turning error, and clearly better in one of them,
+by more than chance explains (`cleanup.py` has the exact rule). The best, the latest, those
+marked with `--keep` and those not tested yet always stay.
+
+The training run keeps the scores and the `.pt` files. Deleted models stay deleted, also when
+the run is tested again. To get them back, remove their iterations from the training run's tag
+`solo.deleted_models` and test the run again. Models deleted by hand in MLflow come back with
+the next test.
+
 ## Using the best checkpoint
 
 `solo ml promote <run>` takes the run's final policy. For another checkpoint, download

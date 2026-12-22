@@ -11,6 +11,8 @@ The test has no MLflow run of its own.
     python run_test.py                              # the newest run started with solo that has checkpoints
     python run_test.py --run 20261222-1512          # a run: solo's run id (or its start) or MLflow's
     python run_test.py --policy path/to/policy.onnx # one file, nothing from MLflow
+    python run_test.py --clean                      # list the models that are clearly not the best (cleanup.py)
+    python run_test.py --clean --delete             # delete them
 """
 
 from __future__ import annotations
@@ -27,6 +29,7 @@ from collections import defaultdict
 from datetime import datetime
 from pathlib import Path
 
+import cleanup
 import mlflow
 import numpy as np
 from mlflow import MlflowClient
@@ -193,7 +196,16 @@ def main() -> None:
     parser.add_argument("--retest-seeds", type=int, default=10)
     cpus = int(os.environ.get("SLURM_CPUS_PER_TASK") or os.process_cpu_count() or 1)
     parser.add_argument("--workers", type=int, default=cpus)
+    parser.add_argument("--clean", action="store_true", help="test nothing, list the run's superfluous models")
+    parser.add_argument("--delete", action="store_true", help="with --clean: delete them")
+    parser.add_argument(
+        "--keep", type=int, nargs="+", default=[], metavar="ITERATION", help="with --clean: never delete these"
+    )
     args = parser.parse_args()
+    if (args.delete or args.keep) and not args.clean:
+        parser.error("--delete and --keep need --clean")
+    if args.clean and args.policy is not None:
+        parser.error("--clean needs a run, not --policy")
     if min(args.seeds, args.retest_seeds, args.workers) < 1 or args.retest < 0:
         parser.error("--seeds, --retest-seeds and --workers must be at least 1")
 
@@ -205,6 +217,11 @@ def main() -> None:
         if not os.environ.get("MLFLOW_TRACKING_URI"):
             sys.exit("MLFLOW_TRACKING_URI is not set, but the checkpoints come from MLflow (or use --policy FILE)")
         trained = find_run(args.run)
+    if args.clean:
+        print(f"[cleanup] models of {WALK_TASK}/{trained.info.run_name} ({trained.info.run_id})")
+        cleanup.clean(trained, args.keep, args.delete)
+        archive.results_are_in(trained.info.run_id)
+        return
 
     # A cancelled job (SIGTERM) also has to stop its workers and delete the downloads.
     signal.signal(signal.SIGTERM, lambda signum, frame: sys.exit(128 + signum))
