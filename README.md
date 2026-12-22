@@ -18,6 +18,7 @@ Tasks in `tasks/`:
 | Task                   | What it does                                               |
 | ---------------------- | ---------------------------------------------------------- |
 | `rl-k1-walk`           | Booster K1 walking from velocity commands (mjlab PPO), see its [README](tasks/rl-k1-walk/README.md) |
+| `rl-k1-walk-test`      | Tests how well each checkpoint of a `rl-k1-walk` run follows commands, see its [README](tasks/rl-k1-walk-test/README.md) |
 | `rl-k1-getup-front`    | Booster K1 getting up from its front (mjlab PPO, B-Human keyframes), see [k1-tasks](packages/k1-tasks/README.md) |
 | `rl-k1-getup-back`     | Booster K1 getting up from its back (mjlab PPO, B-Human keyframes), see [k1-tasks](packages/k1-tasks/README.md) |
 | `rl-k1-kick`           | Booster K1 walking to a ball and kicking it (mjlab PPO, B-Human stages), see [k1-tasks](packages/k1-tasks/README.md) |

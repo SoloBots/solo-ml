@@ -101,10 +101,16 @@ class K1:
     """The K1 scene from the training config, compiled for plain MuJoCo.
 
     With more than one robot (play_many.py) the extra ones are copies of the training
-    robot named robot1, robot2, ..., placed at ``positions`` (x, y).
+    robot named robot1, robot2, ..., placed at ``positions`` (x, y). ``terrain_seed`` makes
+    rough terrain the same every time.
     """
 
-    def __init__(self, task: str, positions: list[tuple[float, float]] | None = None) -> None:
+    def __init__(
+        self,
+        task: str,
+        positions: list[tuple[float, float]] | None = None,
+        terrain_seed: int | None = None,
+    ) -> None:
         import copy
         import dataclasses
 
@@ -113,6 +119,8 @@ class K1:
 
         cfg = load_env_cfg(task, play=True)
         cfg.scene.num_envs = 1
+        if cfg.scene.terrain is not None and cfg.scene.terrain.terrain_generator is not None:
+            cfg.scene.terrain.terrain_generator.seed = terrain_seed
         robot_cfg = cfg.scene.entities["robot"]
         height = robot_cfg.init_state.pos[2]
         for i, (x, y) in enumerate(positions or []):
