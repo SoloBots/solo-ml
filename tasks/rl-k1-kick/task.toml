@@ -1,0 +1,14 @@
+# Trains the Booster K1 to walk to a ball and kick it in a requested direction and range.
+# A requeued job resumes from its newest checkpoint (saved every 100 iterations).
+# Later B-Human stages: add --stage N --init-from <model_n.pt of the stage before> (README).
+description = "Booster K1 walking to a ball and kicking it in a requested direction (mjlab PPO, B-Human stages)"
+command = "python train.py --iterations 20000 --num-envs 4096"
+
+[slurm]
+time = "24:00:00"
+cpus = 8
+mem = "32G"
+
+[env]
+# Training renders nothing. Use "egl" when recording videos on a GPU node.
+MUJOCO_GL = "disable"

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import os
 import shutil
+from collections.abc import Callable
 from dataclasses import asdict
 from pathlib import Path
 
@@ -52,12 +53,20 @@ def train(
     seed: int = 42,
     save_interval: int | None = None,
     resume: bool = False,
+    init_from: Path | None = None,
+    configure: Callable[[object, object], None] | None = None,
+    extra_params: dict | None = None,
 ) -> Path:
     """Trains ``task_id`` and returns the folder with the checkpoints and ``policy.onnx``.
 
     ``iterations`` is the total. With ``resume``, a run that finds checkpoints in its
     log folder (a requeued Slurm job keeps its run id, so it finds its own) loads the
     newest one and only trains the iterations that are left.
+
+    ``init_from`` starts from another run's checkpoint (the weights and optimizer,
+    not its iteration count), for training in stages. A resumed run ignores it.
+    ``configure(env_cfg, agent_cfg)`` can change the task's configuration first.
+    ``extra_params`` are logged to MLflow with the others.
     """
     import mjlab.tasks  # noqa: F401  (registers the built-in tasks)
     from mjlab.envs import ManagerBasedRlEnv
@@ -73,6 +82,8 @@ def train(
     agent_cfg.seed = seed
     agent_cfg.max_iterations = iterations
     agent_cfg.save_interval = save_interval or max(1, iterations // 2)
+    if configure is not None:
+        configure(env_cfg, agent_cfg)
 
     import torch
 
@@ -87,9 +98,12 @@ def train(
         "iterations": iterations,
         "seed": seed,
         "device": device,
+        **(extra_params or {}),
     }
     if checkpoint is not None:
         params["resumed_from"] = checkpoint.name
+    elif init_from is not None:
+        params["init_from"] = str(init_from)
     with start_run(default_task, params):
         print(f"[solo-ml] training {task_id} on {device} with {num_envs} envs for {iterations} iterations")
         env = ManagerBasedRlEnv(cfg=env_cfg, device=device)
@@ -102,6 +116,11 @@ def train(
         if checkpoint is not None:
             print(f"[solo-ml] resuming from {checkpoint}")
             runner.load(str(checkpoint))
+        elif init_from is not None:
+            print(f"[solo-ml] starting from {init_from}")
+            # map_location: a CUDA checkpoint also starts a CPU run.
+            runner.load(str(init_from), map_location=device)
+            runner.current_learning_iteration = 0
         remaining = iterations - runner.current_learning_iteration
         if remaining > 0:
             runner.learn(num_learning_iterations=remaining, init_at_random_ep_len=checkpoint is None)

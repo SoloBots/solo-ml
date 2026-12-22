@@ -1,0 +1,30 @@
+[project]
+name = "rl-k1-getup-back"
+version = "0.1.0"
+description = "Booster K1 get-up from lying on its back (mjlab PPO, B-Human keyframe reference)"
+requires-python = ">=3.13,<3.14"
+dependencies = [
+    "booster-mjlab",
+    "k1-tasks",
+    "onnxruntime>=1.32.0",
+    "solo-ml-common",
+]
+
+[tool.uv]
+package = false
+# mjlab pulls warp-lang from pypi.nvidia.com and torch from the PyTorch indexes; PyPI has
+# both (torch with CUDA on Linux), so resolve them there like the other tasks.
+no-sources-package = ["warp-lang", "torch"]
+# booster_mjlab pins an older mjlab (MuJoCo 3.11); train on mjlab with MuJoCo 4 instead.
+# torch 2.16 drops torch.jit.script, which this mjlab still uses.
+constraint-dependencies = ["torch<2.16"]
+override-dependencies = [
+    "mjlab @ git+https://github.com/mujocolab/mjlab@447b0edb93844cc6ea25ff1a0aab8dd8ee173730",
+]
+
+[tool.uv.sources]
+solo-ml-common = { path = "../../packages/solo-ml-common", editable = true }
+# The get-up and kick code, shared by rl-k1-getup-front, rl-k1-getup-back and rl-k1-kick.
+# It reuses the walk's motors, gait and rewards from tasks/rl-k1-walk.
+k1-tasks = { path = "../../packages/k1-tasks", editable = true }
+booster-mjlab = { git = "https://github.com/IntelligentRoboticsLab/booster_mjlab", rev = "25b4bf952af4f80526d90053a142d6dd854761b3" }
