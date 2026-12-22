@@ -42,6 +42,7 @@ from mlflow import MlflowClient
 
 SAVED_TAG = "solo.run_folder_saved"
 STATE_DIR = ".solo-mlflow"
+RESULTS_FILE = "results_in"
 # Written by the job script before anything else runs: the files that solo uploaded.
 SUBMITTED_FILES = ".solo-files"
 LOG_FILE = "train.log"
@@ -72,6 +73,16 @@ def write_run_id(run_dir: Path, run_id: str) -> None:
         # What was uploaded to another MLflow run says nothing about this one.
         (state / "uploads.jsonl").unlink(missing_ok=True)
         (state / "run_id").write_text(run_id + "\n")
+
+
+def results_are_in(run_id: str) -> None:
+    """For a job without an MLflow run of its own that logged all its results to run ``run_id``.
+
+    Its run folder then has nothing left to save.
+    """
+    if run_dir := run_dir_from_env():
+        (run_dir / STATE_DIR).mkdir(exist_ok=True)
+        (run_dir / STATE_DIR / RESULTS_FILE).write_text(run_id + "\n", encoding="utf-8")
 
 
 def upload(run_id: str, path: str | Path, artifact_dir: str) -> None:
@@ -306,6 +317,9 @@ def archive(run_dir: Path) -> bool:
     if not os.environ.get("MLFLOW_TRACKING_URI"):
         print("[solo-ml] NOT SAVED: MLFLOW_TRACKING_URI is not set, this run is only in", run_dir)
         return False
+    if (results := run_dir / STATE_DIR / RESULTS_FILE).is_file():
+        print(f"[solo-ml] all results are in MLflow run {results.read_text(encoding='utf-8').strip()}")
+        return True
     run_id = _find_run(run_dir)
     if run_id is None:
         print("[solo-ml] NOT SAVED: this job never started an MLflow run, its log is only in", run_dir)

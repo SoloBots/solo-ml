@@ -104,6 +104,9 @@ something is missing, the tag is `false` and `train.log` says what and why.
 A job killed hard (node failure, or more than Slurm's grace period left to upload
 after a cancel) has no `true` tag either. A requeued job continues its MLflow run.
 
+`rl-k1-walk-test` has no MLflow run of its own, so there is no tag. It logs its results to
+the training run it tests; `train.log` ends with `all results are in MLflow run ...`.
+
 Not saved: the `.venv` (`uv sync --frozen` rebuilds it from the snapshot) and input
 data uploaded with `[files] include`, such as `dataset/`, because it is a copy from
 your machine. `code/inputs.txt` lists those files. Input files that
