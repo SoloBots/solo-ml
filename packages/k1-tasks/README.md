@@ -48,6 +48,9 @@ the logs go to `logs/$SOLO_RUN_ID` (default `logs/local`), and a checkpoint alre
 there wins over `--init-from` (that is how a requeued job resumes). So set a new
 `SOLO_RUN_ID` for every pass or stage, and keep it when continuing the same one.
 
+`--init-from` also takes a checkpoint from MLflow, for example after the first run's
+folder was deleted: `--init-from runs:/<MLflow run id>/checkpoints/model_9999.pt`.
+
 ## Kick
 
 13 actions like the walk (legs plus step frequency) and 58 observations (B-Human's

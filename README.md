@@ -71,6 +71,47 @@ Each MLflow run is named after the solo run id and tagged with `solo.task`,
 `solo.run_id`, `solo.git_sha` and `solo.slurm_job_id`; the experiment is the
 task name.
 
+### Deleting run folders
+
+When a job ends (finished, failed or cancelled), it saves everything in its run
+folder to its MLflow run, so the folder can be deleted:
+
+| In MLflow | What |
+| --- | --- |
+| metrics, params, tags | as before |
+| `checkpoints/`, `policy/`, `config/` | what RL training logs while it runs |
+| `code/snapshot.tar.gz` | the submitted code with uncommitted changes and `uv.lock` |
+| `outputs/` | all other files the job wrote in its task folder, e.g. `outputs/embeddings/` |
+| `job/` | `train.log`, `job.sbatch` and solo's marker files |
+
+Only delete a folder whose MLflow run has the tag `solo.run_folder_saved = true`.
+The job sets it after checking that MLflow lists every file at its full size. If
+something is missing, the tag is `false` and `train.log` says what and why.
+A job killed hard (node failure, or more than Slurm's grace period left to upload
+after a cancel) has no `true` tag either. A requeued job continues its MLflow run.
+
+Not saved: the `.venv` (`uv sync --frozen` rebuilds it from the snapshot) and input
+data uploaded with `[files] include`, such as `dataset/`, because it is a copy from
+your machine. `code/inputs.txt` lists those files.
+
+To try again, or to save runs from before this existed, run this on the cluster in
+a task folder of a current checkout or run that has its `.venv`, with
+`MLFLOW_TRACKING_URI` set:
+
+```sh
+set -a; source ~/.config/solo-ml/env; set +a    # if the server needs a login
+.venv/bin/python -m solo_ml_common.save_run <root>/runs/<task>/<run id> ...
+```
+
+In a run folder made by `solo ml run`, `.venv` is at the top: use
+`<run folder>/.venv/bin/python`. Don't use it on jobs that are still running.
+
+To get files back:
+
+```sh
+uv run mlflow artifacts download --run-id <MLflow run id> --artifact-path checkpoints --dst-path .
+```
+
 ## Adding a task
 
 1. Copy a dummy task folder in `tasks/` and rename it.

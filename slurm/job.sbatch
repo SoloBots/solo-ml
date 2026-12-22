@@ -3,6 +3,8 @@
 # is plain bash. The rendered copy is kept next to the run as job.sbatch.
 #SBATCH --job-name={{job_name}}
 #SBATCH --output={{run_dir}}/train.log
+# Keep the log of the first attempt when Slurm requeues the job.
+#SBATCH --open-mode=append
 #SBATCH --chdir={{run_dir}}/{{task_dir}}
 #SBATCH --partition={{partition}}
 #SBATCH --time={{time}}
@@ -13,12 +15,28 @@
 set -euo pipefail
 
 RUN_DIR={{run_dir}}
-# Record how the job ended, so `solo ml status` and `solo ml clean` work even without sacct.
-trap 'echo "$?" > "$RUN_DIR/.solo-exit"' EXIT
+finish() {
+    local code=$?
+    # Record how the job ended, so `solo ml status` and `solo ml clean` work even without sacct.
+    echo "$code" > "$RUN_DIR/.solo-exit"
+    # Save the log and all outputs to MLflow, so the run folder can be deleted. Without the
+    # environment there was no training, so there is nothing to save either.
+    if [ -n "${SYNCED:-}" ]; then
+        uv run --frozen python -m solo_ml_common.save_run "$RUN_DIR" ||
+            echo "== solo ml: NOT everything is in MLflow, keep $RUN_DIR"
+    fi
+    exit "$code"
+}
+trap finish EXIT
 # Slurm sends TERM on cancel and timeout: exit with the usual signal code, not 0.
 trap 'exit 143' TERM
 trap 'exit 130' INT
 rm -f "$RUN_DIR/.solo-exit"
+# The files solo uploaded, so that archive.py can tell them from what the job writes.
+if [ ! -f "$RUN_DIR/.solo-files" ]; then
+    (cd "$RUN_DIR" && find . -name .venv -prune -o -type f ! -name '.solo-files*' -print) > "$RUN_DIR/.solo-files.tmp"
+    mv "$RUN_DIR/.solo-files.tmp" "$RUN_DIR/.solo-files"
+fi
 
 echo "== solo ml: {{task}} run {{run_id}} (job $SLURM_JOB_ID on $(hostname), $(date -Is))"
 
@@ -55,6 +73,7 @@ if ! command -v uv >/dev/null 2>&1; then
 fi
 
 uv sync --frozen
+SYNCED=1
 cat <<'SOLO_COMMAND'
 == solo ml: running: uv run --frozen {{command}}
 SOLO_COMMAND
