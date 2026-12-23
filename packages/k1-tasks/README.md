@@ -21,7 +21,8 @@ getup/state.py       keyframe progress, speed, fall detection, reset into a keyf
 getup/rewards.py     all of B-Human's stand-up rewards, with their weights in env_cfg.py
 kick/ball.py         the ball (0.095 m, 0.29 kg, rolling friction)
 kick/state.py        B-Human's kick bookkeeping: kick detection, requests, respawns
-kick/params.py       K1_Ball.yaml values and the training stages (--stage)
+kick/params.py       K1_Ball.yaml values and what each training stage changes
+kick/stages.py       stages 0-7 in one run, on an iteration schedule
 kick/rewards.py      B-Human's ball rewards; the walking terms come from k1_walk
 train.py             the command line every task folder's train.py calls
 ```
@@ -58,17 +59,38 @@ folder was deleted: `--init-from runs:/<MLflow run id>/checkpoints/model_9999.pt
 rolling, with a request of normal (0.5-20 m) or strong (20 m) range in a random
 direction. After three kicks the episode ends as a time-out.
 
-B-Human trains the kick in stages, each starting from the previous one's
-checkpoint. Their README's list is renumbered 1-7 here (it has two stage 3s):
+B-Human trains the kick in stages and moves on by hand once the policy kicks well
+enough. Their README's list is renumbered 1-7 here (it has two stage 3s), and before
+it comes stage 0, a walk: B-Human starts the kick from a walking policy with the
+kick's inputs (`K1_walk_start_for_kick.pth`). In stage 0 the velocity command takes
+the ball's place in the observations (x and y where the ball position is, the turn
+rate where the requested direction is), the ball lies 50 m away, and the rewards
+are the walk's velocity tracking instead of the ball terms. Our rl-k1-walk policy
+can't be the start: it sees 10 steps of history (344 inputs), the kick 58.
+
+By default one run goes through stages 0-7 (kick/stages.py). At each boundary the
+stage's parameters, reward weights and KL target (0.003 from stage 6) take effect.
+`Curriculum/kick_stage/stage` in MLflow (`Curriculum.kick_stage.stage` in a local
+file store) shows where the run is, and a requeued job
+continues in its stage. The default split of the 20 000 iterations is my guess
+(B-Human gives no counts): 1500, 6000, 2000, 2000, 2000, 2000, 3000, 1500. B-Human
+warns that moving on before the kick is fairly accurate costs accuracy later, so
+check the kick metrics of the first run and move the boundaries:
 
 ```sh
-python train.py                                     # stage 1
-python train.py --stage 2 --init-from <stage 1 run>/logs/<run id>/model_19999.pt
-...                                                 # up to --stage 7
+python train.py                                            # stages 0-7, 20 000 iterations
+python train.py --iterations 30000 --stage-iterations 1500 12000 3000 3000 3000 3000 3000 1500
+python train.py --stage 4 --init-from <run>/logs/<run id>/model_n.pt   # one stage by hand
 ```
 
-Their PPO changes between stages (lower entropy, learning rate or KL) are the
-`--desired-kl` and `--std-range` options.
+A requeued job resumes with the same command, so keep `--stage-iterations` as they
+were for that run (changed boundaries would put the resumed run in another stage).
+With `--init-from` and no `--stage`, the schedule starts over at stage 0. The
+exported `policy.onnx` says its stage in the metadata (`kick_stage`); `play.py`
+uses it, so a stage 0 policy is played with velocity commands as its inputs.
+
+`--desired-kl` and `--std-range` change PPO for the stages that don't set their own.
+Their entropy bounds are not ported; their learning-rate floor (1e-5) is RSL-RL's.
 
 ## Differences from B-Human
 
@@ -80,4 +102,4 @@ Their PPO changes between stages (lower entropy, learning rate or KL) are the
   ball, joint offset and mass randomization from their config (booster_mjlab's own
   randomization stays), the bound and entropy losses, and the symmetry loss (also off
   in their runner for these tasks).
-- `play.py` (k1_tasks/play.py, mjlab's viewer, takes policy.onnx or model_n.pt) uses stage 1 kick parameters.
+- `play.py` (k1_tasks/play.py, mjlab's viewer, takes policy.onnx or model_n.pt) uses stage 1 kick parameters (no schedule).

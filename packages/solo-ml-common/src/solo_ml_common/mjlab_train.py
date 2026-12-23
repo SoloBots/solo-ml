@@ -58,6 +58,7 @@ def train(
     init_from: Path | None = None,
     configure: Callable[[object, object], None] | None = None,
     extra_params: dict | None = None,
+    restart_curricula: bool = False,
 ) -> Path:
     """Trains ``task_id`` and returns the folder with the checkpoints and ``policy.onnx``.
 
@@ -69,7 +70,9 @@ def train(
     not its iteration count), for training in stages. A resumed run ignores it. It can be
     in MLflow: ``runs:/<MLflow run id>/checkpoints/model_<n>.pt``.
     ``configure(env_cfg, agent_cfg)`` can change the task's configuration first.
-    ``extra_params`` are logged to MLflow with the others.
+    ``extra_params`` are logged to MLflow with the others. ``restart_curricula`` sets
+    the step counter back to 0 after ``init_from`` (mjlab restores it from the
+    checkpoint), so curricula that go by it start over.
     """
     import mjlab.tasks  # noqa: F401  (registers the built-in tasks)
     from mjlab.envs import ManagerBasedRlEnv
@@ -124,6 +127,9 @@ def train(
             # map_location: a CUDA checkpoint also starts a CPU run.
             runner.load(fetch_checkpoint(init_from), map_location=device)
             runner.current_learning_iteration = 0
+            if restart_curricula:
+                # mjlab restores the step counter that curricula go by; start them over.
+                env.unwrapped.common_step_counter = 0
         remaining = iterations - runner.current_learning_iteration
         try:
             if remaining > 0:

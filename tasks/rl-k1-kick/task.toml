@@ -1,6 +1,6 @@
 # Trains the Booster K1 to walk to a ball and kick it in a requested direction and range.
 # A requeued job resumes from its newest checkpoint (saved every 100 iterations).
-# Later B-Human stages: add --stage N --init-from <model_n.pt of the stage before> (README).
+# One run goes through stage 0 (walking) and B-Human's stages 1-7 (packages/k1-tasks README).
 description = "Booster K1 walking to a ball and kicking it in a requested direction (mjlab PPO, B-Human stages)"
 command = "python train.py --iterations 20000 --num-envs 4096"
 

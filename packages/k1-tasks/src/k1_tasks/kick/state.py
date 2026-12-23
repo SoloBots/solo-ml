@@ -50,6 +50,7 @@ FEET_EDGES = ((0.1185, 0.035), (0.1185, -0.035), (-0.0665, 0.035), (-0.0665, -0.
 SOLE_Z = -0.03
 KICK_REACH = ball_model.RADIUS + 0.01 + 0.04  # ball radius (+ its randomization range) + 4 cm
 BALL_DELAY_STEPS = 3  # observed ball position is 0-2 steps old
+FAR_AWAY = 50.0  # m, where stage 0 (walking only) puts the ball
 
 
 def uniform_log(lower: float, upper: float, shape, device) -> torch.Tensor:
@@ -141,6 +142,11 @@ class KickState(WalkState):
         fresh = self.fresh.unsqueeze(-1)
         self.filtered_lin_vel = data.root_link_lin_vel_b * FILTER_WEIGHT + self.filtered_lin_vel * (1 - FILTER_WEIGHT)
         self.filtered_ang_vel = data.root_link_ang_vel_b * FILTER_WEIGHT + self.filtered_ang_vel * (1 - FILTER_WEIGHT)
+        # The walk's direction match, for stage 0's tracking rewards (k1_walk/state.py).
+        twist, lin_vel = self.command().twist, data.root_link_lin_vel_b
+        tracking_ratio = torch.maximum(twist[:, 0].abs(), twist[:, 1].abs()).clamp(max=1.0)
+        error = wrap(torch.atan2(lin_vel[:, 1], lin_vel[:, 0]) - torch.atan2(twist[:, 1], twist[:, 0]))
+        self.walk_direction = tracking_ratio * torch.exp(-error.square() / 0.5) + (1.0 - tracking_ratio)
 
         found = env.scene[self.foot_contact_sensor].data.found
         self.last_feet_contact = self.feet_contact
@@ -376,6 +382,9 @@ class KickState(WalkState):
         )
         close = torch.rand(n, device=dev) < p.force_ball_close
         distance = torch.where(close, lo, distance)
+        if p.walk_only:
+            distance = torch.full((n,), FAR_AWAY, device=dev)  # stage 0: out of the way
+            rolling = close = torch.zeros(n, dtype=torch.bool, device=dev)
         angle = torch.randint(-180, 180, (n,), device=dev).float() / 180.0 * math.pi
         rel = torch.stack((distance * torch.cos(angle), distance * torch.sin(angle)), dim=-1)
         xy = robot_xy + rotate_2d(rel, yaw)

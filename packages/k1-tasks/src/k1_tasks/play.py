@@ -32,6 +32,16 @@ def _newest_policy() -> Path | None:
     return found[-1] if found else None
 
 
+def _kick_stage(path: Path) -> int:
+    """``kick_stage`` from policy.onnx's metadata; 1 for checkpoints and older exports."""
+    if path.suffix != ".onnx":
+        return 1
+    import onnxruntime as ort
+
+    meta = ort.InferenceSession(str(path), providers=["CPUExecutionProvider"]).get_modelmeta()
+    return int(float(meta.custom_metadata_map.get("kick_stage", 1)))
+
+
 class OnnxPolicy:
     """Runs ``policy.onnx`` (observation normalizer included) on the actor observations."""
 
@@ -76,6 +86,13 @@ def main(*, mjlab_task: str) -> None:
     from mjlab.viewer import NativeMujocoViewer, ViserPlayViewer
 
     device = args.device or ("cuda:0" if torch.cuda.is_available() else "cpu")
+    if k1_tasks.TASKS[args.mjlab_task] == "kick":
+        # The stage the policy was trained in (a stage 0 policy walks from commands).
+        stage = _kick_stage(path)
+        from k1_tasks.kick.params import apply_stage
+
+        apply_stage(stage)
+        print(f"[play] kick stage {stage}" + (" (walking from velocity commands)" if stage == 0 else ""))
     env_cfg = load_env_cfg(args.mjlab_task, play=True)
     agent_cfg = load_rl_cfg(args.mjlab_task)
     env_cfg.scene.num_envs = args.num_envs

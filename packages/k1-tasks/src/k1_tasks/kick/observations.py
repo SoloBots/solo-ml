@@ -51,6 +51,15 @@ def ball(env: ManagerBasedRlEnv, noisy: bool = True) -> torch.Tensor:
     if not _ready(env):
         return torch.zeros(env.num_envs, BALL_DIMS, device=env.device)
     state = kick_state(env)
+    if KICK.walk_only:
+        # Stage 0 (B-Human's walk start for the kick): the velocity command takes the
+        # ball's place, x and y (m/s, x 0.1) where the ball is, the turn rate / pi
+        # where the requested direction is; the rest is 0.
+        twist = state.command().twist
+        values = torch.zeros(env.num_envs, BALL_DIMS, device=env.device)
+        values[:, :2] = twist[:, :2] * 0.1
+        values[:, 2] = twist[:, 2] / math.pi
+        return values
     rel, last_rel, vel = state.ball_rel, state.last_ball_rel, state.ball_vel_rel
     direction = state.direction_angle_current
     expected = torch.sqrt(2.0 * ball_model.BALL_FRICTION * state.range)
